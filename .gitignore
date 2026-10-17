@@ -1,0 +1,9 @@
+# build artifacts
+/recover
+/labsetup
+# generated lab (recreate with: make lab)
+/disk/lab.img
+/disk/sample_files/
+/recovered/
+*.img
+evidence.json
