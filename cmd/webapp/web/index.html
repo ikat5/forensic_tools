@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Files</title>
+<link rel="icon" href="icons/folder.svg">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="window">
+  <nav class="sidebar" aria-label="Places">
+    <div class="side-head">
+      <button type="button" class="icon-btn" id="side-search" aria-label="Search" title="Search"><i class="ic ic-search"></i></button>
+      <span class="title">Files</span>
+      <button type="button" class="icon-btn" id="main-menu" aria-label="Main menu" title="Main menu"><i class="ic ic-menu"></i></button>
+    </div>
+    <div class="places" id="places"></div>
+  </nav>
+  <main class="content">
+    <header class="headerbar">
+      <button type="button" class="icon-btn" id="back" aria-label="Back" title="Back (Alt+Left)"><i class="ic ic-back"></i></button>
+      <button type="button" class="icon-btn" id="forward" aria-label="Forward" title="Forward (Alt+Right)"><i class="ic ic-forward"></i></button>
+      <div class="pathbar" id="pathbar"></div>
+      <button type="button" class="icon-btn" id="ops-btn" aria-label="File operations" title="File operations" hidden></button>
+      <button type="button" class="icon-btn" id="rescan-btn" aria-label="Rescan disk" title="Rescan disk" hidden><i class="ic ic-refresh"></i></button>
+      <button type="button" class="icon-btn" id="search-btn" aria-label="Search in folder" title="Search in folder"><i class="ic ic-search-folder"></i></button>
+      <div class="split">
+        <button type="button" class="icon-btn" id="view-btn" aria-label="List view" title="List view (Ctrl+1)"><i class="ic ic-list"></i></button>
+        <span class="split-sep"></span>
+        <button type="button" class="icon-btn" id="view-opts" aria-label="View options" title="View options"><i class="ic ic-chevron"></i></button>
+      </div>
+      <div class="wm">
+        <button type="button" tabindex="-1" aria-label="Minimize" title="Minimize"><i class="ic ic-minimize"></i></button>
+        <button type="button" tabindex="-1" id="fullscreen" aria-label="Maximize" title="Toggle full screen"><i class="ic ic-maximize"></i></button>
+        <button type="button" tabindex="-1" aria-label="Close" title="Close"><i class="ic ic-close"></i></button>
+      </div>
+    </header>
+    <div class="infobar" id="infobar" hidden></div>
+    <div class="note" id="note" role="note" hidden></div>
+    <div class="view" id="view" tabindex="0" aria-label="Files"></div>
+    <div class="legend" id="legend" hidden>
+      <span><i class="status s-identical">✓</i>Identical</span>
+      <span><i class="status s-damaged">!</i>Damaged</span>
+      <span><i class="status s-unknown">?</i>Unknown</span>
+    </div>
+    <div class="statusbar" id="status" role="status" hidden></div>
+  </main>
+</div>
+<div class="toast-host" id="toasts" aria-live="polite"></div>
+<div class="drag-badge" id="drag-badge" hidden></div>
+<div class="drag-ghost" id="drag-ghost" aria-hidden="true"></div>
+<input type="file" id="file-picker" multiple hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
