@@ -16,6 +16,11 @@ what you lost in plain English:
 Everything happens inside this folder. No real user data, no root required for
 recovery, nothing touches your actual disks.
 
+It also has **Files**, a web app that looks and works like Ubuntu's file
+manager on its own ext4 virtual disk, with a Trash and a **Recover** page built
+on the same engine: delete a file, then watch it come back
+(see [Files — the web app](#files--the-web-app)).
+
 ---
 
 ## Quick start
@@ -46,14 +51,133 @@ sha256sum disk/sample_files/vacation.jpg recovered/image/vacation.jpg
 
 ---
 
+## Files — the web app
+
+A copy of Ubuntu's Files app in the browser. It runs on a **real ext4 virtual
+disk** (`disk/web.img`), has a Trash, and has a **Recover** page that brings
+deleted files back with the recovery engine described further down.
+
+### How to start it
+
+You need Go 1.22+ and `debugfs` (Ubuntu/Debian: `sudo apt install e2fsprogs`).
+
+```bash
+make web        # builds ./webapp (same as: go build -o webapp ./cmd/webapp)
+./webapp        # first start creates disk/web.img (512 MB) and its home folders
+```
+
+Open **http://127.0.0.1:8080**. Stop the server with Ctrl+C.
+
+`make serve` builds and starts it in one step. Useful variants:
+
+```bash
+./webapp --reset --seed disk/sample_files   # fresh disk, sample files copied into the home folders
+./webapp --addr 127.0.0.1:9000              # another port
+./webapp --image /tmp/test.img              # another disk image (created if missing)
+```
+
+> `--reset` deletes `disk/web.img` and `disk/web-state.json` first: everything
+> on the old disk is gone. Without it, the disk and its Trash are kept between runs.
+
+All flags: `--image` (default `disk/web.img`), `--size` (MB, only when
+creating), `--addr` (default `127.0.0.1:8080`), `--reset`, `--seed <folder>`,
+`--max-upload` (MB per request). The lab disk `disk/lab.img` is never touched.
+
+| | |
+|---|---|
+| ![A folder with four files selected](docs/screenshots/files.png) | ![Recover: choose a file type](docs/screenshots/recover.png) |
+| **Files**: grid and list views, Ctrl+C / Ctrl+X / Ctrl+V, drag and drop, Undo | **Recover**: choose what to look for (Deep Scan also carves free space) |
+| ![Recover scanning the disk](docs/screenshots/recover-scan.png) | ![The Trash](docs/screenshots/trash.png) |
+| **Scan**: the engine's passes with real numbers from the superblock, then the files with ✓ ! ? status | **Trash**: Restore, Delete Permanently, Empty |
+| ![A recovered PDF in the viewer](docs/screenshots/viewer.png) | ![Search results](docs/screenshots/search.png) |
+| **Viewer**: images (←/→), PDF, audio/video player, text editor (Ctrl+S) | **Search** (Ctrl+F), **Recent** and **Starred** |
+| ![Other Locations with the virtual disk](docs/screenshots/network.png) | |
+| **Network**: the virtual disk and its free space | |
+
+### How to use it
+
+- **Files:** works like Nautilus. Click, Ctrl+click and Shift+click select;
+  Ctrl+A selects all; Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste; F2 renames;
+  Delete moves to the Trash; Shift+Delete deletes permanently; Ctrl+Z undoes.
+  Drag files onto folders, the sidebar or the path bar (Ctrl = copy, Alt = ask).
+  Drop files from your desktop to upload them. Double-click a file to open it
+  in the viewer, player or text editor.
+- **Trash:** Restore puts items back in their original folder. Empty deletes
+  them from the disk; after that only Recover may bring them back.
+- **Recover:** pick a file type. The scan screen shows each pass of the engine
+  (inode table, extent trees, jbd2 journal, names, carving, SHA-256 check).
+  Then the deleted files appear, newest first. Right-click › *Restore to
+  Original Location* or *Restore to…*, or Ctrl+C here and Ctrl+V in any folder.
+
+### How it works
+
+```
+browser (cmd/webapp/web: plain ES modules, no build step)
+   │  JSON over HTTP, 127.0.0.1 only
+   ▼
+cmd/webapp        HTTP API, security headers, the web files embedded in the binary
+   ├── internal/vfs       folders, names, Trash, copy/cut/paste, Recent/Starred/Search, state file
+   │      └── internal/disk   runs debugfs on disk/web.img (no mount, no root)
+   └── internal/recovery  Recover: runs the scanner, sorts, names and checks what it finds
+          └── internal/scanner, ext4, journal, carver   the recovery engine (below)
+```
+
+1. **The disk is a real ext4 image.** Every change (new folder, upload, paste,
+   rename, delete) is a `debugfs` command on `disk/web.img`, so deleting a file
+   really frees its inode and blocks, exactly as on a real disk.
+2. **The Trash is a rename.** Move to Trash renames the item to a hidden
+   `.trash-<id>` in place, so the data stays on the disk. Restore renames it back.
+   Empty and Shift+Delete really delete it, and the app writes the name, path,
+   time, inode and SHA-256 of each deleted file into a deletion log in
+   `disk/web-state.json`.
+3. **Every write bumps a generation number.** Recover keeps one scan per
+   generation. When the disk changes, the old scan is stale (409 `stale_scan`)
+   and the page scans again by itself.
+4. **A scan opens the image read-only** and runs the engine: the deleted-inode
+   pass (inodes with a deletion time and no links, rebuilt from their extent
+   trees), the jbd2 journal pass (older copies of inode-table blocks), and with
+   Deep Scan the signature carver over free space.
+5. **Each result is checked**, not just found. Its name comes from the deletion
+   log (matched by inode), then from directory-entry slack, else a made-up name.
+   Its status compares its SHA-256 with the log:
+   - ✓ **Identical**: same SHA-256 as the file that was deleted;
+   - ! **Damaged**: it was deleted, but its blocks were reused by newer files;
+   - ? **Unknown**: no record of it (for example carved by Deep Scan).
+   Only ✓ is a proven recovery. Files whose content still exists on the disk
+   are hidden (right-click empty space › *Show Files That Still Exist*).
+6. **Restore** copies the recovered bytes out of the scan folder and writes
+   them back into the image: into the original folder (recreated if needed, and
+   `name (recovered).ext` if the name is taken) or into the folder you choose.
+
+What to know:
+
+- **Every write can destroy deleted data.** ext4 reuses freed inodes and
+  blocks, so uploading, pasting or restoring one file can make another deleted
+  file disappear from Recover. Recover what you need first.
+- With `--seed`, the sample files live in the home folders, so a deleted copy
+  of one is hidden in Recover until *Show Files That Still Exist* is on.
+- Uploaded files are served with `nosniff`, a sandbox CSP, and as downloads for
+  anything but images, PDF, plain text, audio and video, so an uploaded `.html`
+  or `.svg` never runs.
+- Temporary files (scan folders, uploads) live under the system temp folder
+  and are removed afterwards.
+
+Checks: `make vet test` (`go vet` and `go test -race` on `./cmd/... ./internal/...`).
+
+---
+
 ## What's in the box
 
 ```
 recovery-lab/
 ├── cmd/
 │   ├── recover/         the recovery CLI
-│   └── labsetup/        generates valid sample files (pure Go)
+│   ├── labsetup/        generates valid sample files (pure Go)
+│   └── webapp/          the Files web app (server + embedded web/ UI)
 ├── internal/
+│   ├── disk/            debugfs wrapper for the web app's disk
+│   ├── vfs/             folders, Trash, paste, Recent/Starred/Search
+│   ├── recovery/        Recover: scans, types, status, restore
 │   ├── ext4/            on-disk structures: superblock, inode, extent tree
 │   ├── journal/         jbd2 journal parser + ghost-inode recovery
 │   ├── carver/          raw magic-number carving (last resort)

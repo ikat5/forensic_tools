@@ -1,9 +1,13 @@
 # build artifacts
 /recover
 /labsetup
+/webapp
 # generated lab (recreate with: make lab)
 /disk/lab.img
 /disk/sample_files/
 /recovered/
 *.img
 evidence.json
+# the Files web app's disk and state (recreated by ./webapp)
+disk/web.img
+disk/web-state.json

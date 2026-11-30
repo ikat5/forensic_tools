@@ -5,7 +5,7 @@
 # and scoping keeps the Go toolchain from trying to compile that sample as part
 # of this module.
 
-.PHONY: all build lab recover-photos recover-pdf recover-all clean vet fmt
+.PHONY: all build lab recover-photos recover-pdf recover-all clean vet test fmt web serve
 
 all: build
 
@@ -15,6 +15,18 @@ build:
 
 vet:
 	go vet ./cmd/... ./internal/...
+
+test:
+	go test -race ./cmd/... ./internal/...
+
+# The Files web app (MASTER_PROMPT section 14). The web files are embedded,
+# so rebuild after changing anything in cmd/webapp/web/.
+web:
+	go build -o webapp ./cmd/webapp
+
+# Serves http://127.0.0.1:8080 and creates disk/web.img on first start.
+serve: web
+	./webapp
 
 fmt:
 	gofmt -w cmd internal
@@ -34,5 +46,5 @@ recover-all: build
 	./recover --image disk/lab.img --want everything --out recovered --json recovered/evidence.json
 
 clean:
-	rm -f recover labsetup
+	rm -f recover labsetup webapp
 	rm -rf recovered disk/lab.img disk/sample_files
