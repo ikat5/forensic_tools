@@ -100,6 +100,8 @@ func errorCode(err error) (int, string) {
 	switch {
 	case errors.Is(err, recovery.ErrStaleScan):
 		return http.StatusConflict, "stale_scan"
+	case errors.Is(err, recovery.ErrCancelled):
+		return http.StatusConflict, "cancelled"
 	case errors.Is(err, vfs.ErrNotFound):
 		return http.StatusNotFound, "not_found"
 	case errors.Is(err, vfs.ErrExists):

@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"recovery-lab/internal/disk"
@@ -46,7 +47,7 @@ type FS struct {
 	img       string
 	stateFile string
 	st        *State
-	gen       uint64
+	gen       atomic.Uint64
 	dirty     bool // the image changed during the current call
 }
 
@@ -68,12 +69,9 @@ func Open(img, stateFile string) (*FS, error) {
 func (f *FS) Image() string { return f.img }
 
 // Generation returns a counter that grows after every write to the image.
-// A scan made at an older generation is stale.
-func (f *FS) Generation() uint64 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.gen
-}
+// A scan made at an older generation is stale. It never waits for the disk
+// mutex, which a deep scan holds for a long time.
+func (f *FS) Generation() uint64 { return f.gen.Load() }
 
 // begin locks f for a call that may change it. Use as
 // `defer f.begin()(&err)`: on return it bumps the generation if the image
@@ -82,7 +80,7 @@ func (f *FS) begin() func(*error) {
 	f.mu.Lock()
 	return func(errp *error) {
 		if f.dirty {
-			f.gen++
+			f.gen.Add(1)
 			f.dirty = false
 		}
 		if err := saveState(f.stateFile, f.st); err != nil && *errp == nil {

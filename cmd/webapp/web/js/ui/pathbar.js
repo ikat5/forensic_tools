@@ -2,7 +2,8 @@
 import { state } from '../state.js';
 import { navigate } from '../router.js';
 import { esc } from '../util.js';
-import { typeInfo } from '../views/recover.js';
+import { typeInfo, HOME } from '../recover/strings.js';
+import { session } from '../recover/session.js';
 
 const LABELS = { trash: ['trash', 'Trash'], recover: ['recover', 'Recover'], recent: ['recent', 'Recent'], starred: ['starred', 'Starred'], network: ['network', 'Other Locations'] };
 const bar = () => document.getElementById('pathbar');
@@ -15,7 +16,7 @@ export function setupPathbar(h) {
   pb.addEventListener('click', (e) => {
     const c = e.target.closest('[data-path]');
     if (c) navigate(c.dataset.path);
-    else if (e.target.closest('[data-recover]')) navigate({ kind: 'recover', type: '' }); // back to the file types
+    else if (e.target.closest('[data-recover]')) navigate({ kind: 'recover', type: '' }); // the Recover home
     else if (e.target.closest('.more-btn')) handlers.moreMenu(e.target.closest('.more-btn'), state.route.path);
   });
   pb.addEventListener('contextmenu', (e) => {
@@ -32,10 +33,11 @@ export function renderPathbar(route) {
   if (route.kind === 'search') { renderSearch(pb, route); return; }
   pb.classList.remove('editing', 'searching');
   if (route.kind === 'recover') {
-    const t = typeInfo(route.type);
+    const t = route.type === 'how' ? { label: HOME.how } : typeInfo(route.scan ? session.type : route.type);
     pb.innerHTML = t
       ? '<button type="button" class="crumb" data-recover><i class="ic ic-recover"></i>Recover</button><span class="crumb-sep">/</span>'
-        + `<span class="crumb current">${esc(t.label)}</span>`
+        + (route.scan ? `<span class="crumb">${esc(t.label)}</span><span class="crumb-sep">/</span><span class="crumb current">Scanning</span>`
+          : `<span class="crumb current">${esc(t.label)}</span>`)
       : '<span class="crumb current"><i class="ic ic-recover"></i>Recover</span>';
     return;
   }

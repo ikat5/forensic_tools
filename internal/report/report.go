@@ -34,6 +34,8 @@ type Result struct {
 	Sequence uint32             `json:"journal_seq,omitempty"`
 	SHA256   string             `json:"sha256"`
 	OutPath  string             `json:"output_path"`
+	// Extents are the file's block ranges on the disk, [first block, count], in file order.
+	Extents [][2]uint64 `json:"extents,omitempty"`
 }
 
 // Sort orders results by category, then largest first.

@@ -8,6 +8,7 @@
 package recovery
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -17,9 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"recovery-lab/internal/ext4"
-	"recovery-lab/internal/report"
-	"recovery-lab/internal/scanner"
 	"recovery-lab/internal/vfs"
 )
 
@@ -27,6 +25,7 @@ import (
 var (
 	ErrStaleScan   = errors.New("the disk changed since this scan; scan again")
 	ErrUnknownType = errors.New("unknown file type")
+	ErrCancelled   = errors.New("the scan was cancelled")
 	ErrNotFound    = vfs.ErrNotFound
 )
 
@@ -68,20 +67,20 @@ type Item struct {
 	LiveCopyAt   *string    `json:"liveCopyAt"`
 	Restored     bool       `json:"restored"`
 
-	host string // the recovered file in the scan folder
+	Evidence *Evidence `json:"evidence,omitempty"`
+
+	host      string // the recovered file in the scan folder
+	uploadSHA string // the hash in the deleted log entry it matched, if any
 }
 
-// Result is what one Scan call returns.
+// Result is the recovered files of one scan.
 type Result struct {
 	ScanID     string `json:"scanId"`
 	Generation uint64 `json:"generation"`
 	TookMs     int64  `json:"tookMs"`
 	Deep       bool   `json:"deep"`
-	// Cached is true when the results come from an earlier pass over the same
-	// disk state (same generation), not from a pass run for this call.
-	Cached bool   `json:"cached"`
-	FS     FSInfo `json:"fs"`
-	Items  []Item `json:"items"`
+	FS         FSInfo `json:"fs"`
+	Items      []Item `json:"items"`
 }
 
 // FSInfo is what the scan read from the ext4 superblock.
@@ -100,21 +99,15 @@ type TypeCount struct {
 	Count int `json:"count"`
 }
 
-type scan struct {
-	id     string
-	gen    uint64
-	deep   bool
-	tookMs int64
-	fs     FSInfo
-	dir    string
-	items  []Item
-}
-
-// Recovery caches one scan per (generation, deep) for one FS.
+// Recovery runs scans in the background and keeps one finished scan per
+// (generation, deep) for one FS.
 type Recovery struct {
 	fs    *vfs.FS
-	mu    sync.Mutex // guards scans; taken before the vfs mutex, never after
+	mu    sync.Mutex // guards scans and the scan folders of finished scans
 	scans map[string]*scan
+
+	layoutMu sync.Mutex // guards layout
+	layout   *layout
 }
 
 // New returns a Recovery for fs.
@@ -122,17 +115,20 @@ func New(fs *vfs.FS) *Recovery {
 	return &Recovery{fs: fs, scans: map[string]*scan{}}
 }
 
-// Close removes every scan folder.
+// Close cancels running scans and removes every scan folder.
 func (r *Recovery) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for id, s := range r.scans {
+		s.cancel()
+		<-s.done
 		os.RemoveAll(s.dir)
 		delete(r.scans, id)
 	}
 }
 
-func validType(key string) bool {
+// ValidType reports whether key is one of Types.
+func ValidType(key string) bool {
 	for _, t := range Types {
 		if t.Key == key {
 			return true
@@ -148,19 +144,60 @@ func visible(it Item, typ string, showExisting bool) bool {
 	return showExisting || (it.LiveCopyAt == nil && !it.Restored)
 }
 
-// Scan returns the recovered files of type typ (a Types key), most recently
-// deleted first. The scan itself runs once per generation and deep flag; the
-// type only filters the cached results. Files that still exist live or in
-// the Trash, and files already restored, are left out unless showExisting.
-func (r *Recovery) Scan(typ string, deep, showExisting bool) (Result, error) {
-	if !validType(typ) {
+// get returns a scan by id. Unknown ids are scans that were dropped because
+// the disk changed (or the server restarted), so they are stale.
+func (r *Recovery) get(id string) (*scan, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	s := r.scans[id]
+	if s == nil {
+		return nil, fmt.Errorf("%w: scan %s", ErrStaleScan, id)
+	}
+	return s, nil
+}
+
+// Recording returns the events of a scan.
+func (r *Recovery) Recording(id string) (*Recording, error) {
+	s, err := r.get(id)
+	if err != nil {
+		return nil, err
+	}
+	return s.rec, nil
+}
+
+// Cancel stops a running scan. A finished one stays as it is.
+func (r *Recovery) Cancel(id string) error {
+	s, err := r.get(id)
+	if err != nil {
+		return err
+	}
+	s.cancel()
+	return nil
+}
+
+// Results waits for a scan to end and returns its files of type typ (a Types
+// key), most recently deleted first. Files that still exist live or in the
+// Trash, and files already restored, are left out unless showExisting.
+func (r *Recovery) Results(ctx context.Context, id, typ string, showExisting bool) (Result, error) {
+	if !ValidType(typ) {
 		return Result{}, fmt.Errorf("%w: %q", ErrUnknownType, typ)
 	}
-	s, fresh, err := r.get(deep)
+	s, err := r.get(id)
 	if err != nil {
 		return Result{}, err
 	}
-	res := Result{ScanID: s.id, Generation: s.gen, TookMs: s.tookMs, Deep: s.deep, Cached: !fresh, FS: s.fs, Items: []Item{}}
+	select {
+	case <-s.done:
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+	if s.err != nil {
+		return Result{}, s.err
+	}
+	if s.gen != r.fs.Generation() {
+		return Result{}, ErrStaleScan
+	}
+	res := Result{ScanID: s.id, Generation: s.gen, TookMs: s.end.ElapsedMs, Deep: s.deep, FS: s.fs, Items: []Item{}}
 	for _, it := range s.items {
 		if visible(it, typ, showExisting) {
 			res.Items = append(res.Items, it)
@@ -169,16 +206,25 @@ func (r *Recovery) Scan(typ string, deep, showExisting bool) (Result, error) {
 	return res, nil
 }
 
+// Scan is Start and Results in one call.
+func (r *Recovery) Scan(typ string, deep, showExisting bool) (Result, error) {
+	if !ValidType(typ) {
+		return Result{}, fmt.Errorf("%w: %q", ErrUnknownType, typ)
+	}
+	id, _ := r.Start(deep)
+	return r.Results(context.Background(), id, typ, showExisting)
+}
+
 // TypeCounts returns the dropdown with counts (running or reusing the scan).
 func (r *Recovery) TypeCounts(deep, showExisting bool) ([]TypeCount, error) {
-	s, _, err := r.get(deep)
+	res, err := r.Scan("all", deep, showExisting)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]TypeCount, len(Types))
 	for i, t := range Types {
 		out[i].TypeDef = t
-		for _, it := range s.items {
+		for _, it := range res.Items {
 			if visible(it, t.Key, showExisting) {
 				out[i].Count++
 			}
@@ -187,82 +233,17 @@ func (r *Recovery) TypeCounts(deep, showExisting bool) ([]TypeCount, error) {
 	return out, nil
 }
 
-// get returns the cached scan for the current generation, or runs one.
-// Scans of older generations are dropped and their folders removed.
-func (r *Recovery) get(deep bool) (s *scan, fresh bool, err error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	gen := r.fs.Generation()
-	for id, s := range r.scans {
-		switch {
-		case s.gen == gen && s.deep == deep:
-			return s, false, nil
-		case s.gen != gen:
-			os.RemoveAll(s.dir)
-			delete(r.scans, id)
-		}
-	}
-	if s, err = r.run(deep); err != nil {
-		return nil, false, err
-	}
-	r.scans[s.id] = s
-	return s, true, nil
-}
-
-// run scans the image under the vfs mutex: inode + journal passes, plus
-// carving when deep.
-func (r *Recovery) run(deep bool) (*scan, error) {
-	start := time.Now()
-	s := &scan{id: "s_" + randHex(6), deep: deep}
-	var results []report.Result
-	var blockSize uint64
-	err := r.fs.WithLock(func(img string, gen uint64) error {
-		s.gen = gen
-		dir, err := os.MkdirTemp("", fmt.Sprintf("recovery-lab-scan-%d-%v-", gen, deep))
-		if err != nil {
-			return err
-		}
-		s.dir = dir
-		dev, err := ext4.Open(img)
-		if err != nil {
-			return err
-		}
-		defer dev.Close()
-		blockSize = uint64(dev.SB.BlockSize)
-		sb := dev.SB
-		s.fs = FSInfo{BlockSize: sb.BlockSize, Blocks: sb.BlocksCount, Inodes: sb.InodesCount, InodeSize: sb.InodeSize,
-			Groups: sb.GroupCount, JournalInode: sb.JournalInum}
-		sc, err := scanner.New(dev, scanner.Options{OutDir: dir, DoInode: true, DoJournal: true, DoCarve: deep})
-		if err != nil {
-			return err
-		}
-		results, err = sc.Run()
-		return err
-	})
-	if err == nil {
-		var live map[string]string
-		if live, err = r.fs.Hashes(); err == nil {
-			s.items = buildItems(results, r.fs.DeletedLog(), live, r.fs.Restored(), blockSize)
-		}
-	}
-	if err != nil {
-		if s.dir != "" {
-			os.RemoveAll(s.dir)
-		}
-		return nil, err
-	}
-	s.tookMs = time.Since(start).Milliseconds()
-	return s, nil
-}
-
 // lookup finds items of a current scan. It holds r.mu so the scan folder is
 // not removed while the caller (fn) reads the files.
 func (r *Recovery) lookup(scanID string, ids []string, fn func([]Item) error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	s := r.scans[scanID]
-	if s == nil {
+	if s == nil || !s.finished() {
 		return fmt.Errorf("%w: scan %s (scan again)", ErrStaleScan, scanID)
+	}
+	if s.err != nil {
+		return s.err
 	}
 	if s.gen != r.fs.Generation() {
 		return ErrStaleScan

@@ -27,7 +27,7 @@ func (f *FS) Disk() (DiskInfo, error) {
 		return DiskInfo{}, err
 	}
 	return DiskInfo{Total: total, Free: free, Used: total - free, Image: f.img,
-		UUID: f.st.FSUUID, Generation: f.gen}, nil
+		UUID: f.st.FSUUID, Generation: f.gen.Load()}, nil
 }
 
 // Dump copies the file p out of the image to hostPath.

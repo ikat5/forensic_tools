@@ -32,7 +32,9 @@ const (
 	ModeDir      = 0x4000
 	ModeSymlink  = 0xA000
 
-	Incompat64Bit = 0x80 // s_feature_incompat: 64-bit fields present
+	Incompat64Bit       = 0x80 // s_feature_incompat: 64-bit fields present
+	ROCompatSparseSuper = 0x1  // s_feature_ro_compat: only some groups hold backup superblocks
+	BlockUninit         = 0x2  // bg_flags: the block bitmap on disk was never written
 )
 
 var le = binary.LittleEndian
@@ -107,6 +109,8 @@ type Superblock struct {
 	InodesPerGroup  uint32
 	InodeSize       uint16
 	FeatureIncompat uint32
+	FeatureROCompat uint32
+	ReservedGDT     uint16 // blocks kept after each group descriptor table for growing
 	JournalInum     uint32
 	DescSize        uint16
 	GroupCount      uint32
@@ -129,6 +133,8 @@ func (d *Device) readSuperblock() (*Superblock, error) {
 		InodesPerGroup:  le.Uint32(b[0x28:]),
 		InodeSize:       le.Uint16(b[0x58:]),
 		FeatureIncompat: le.Uint32(b[0x60:]),
+		FeatureROCompat: le.Uint32(b[0x64:]),
+		ReservedGDT:     le.Uint16(b[0xCE:]),
 		JournalInum:     le.Uint32(b[0xE0:]),
 		DescSize:        le.Uint16(b[0xFE:]),
 	}
@@ -154,10 +160,13 @@ func (d *Device) readSuperblock() (*Superblock, error) {
 
 // --------------------------------------------------- Step 2: group desc
 
-// GroupDesc records where one block group keeps its inode table.
+// GroupDesc records where one block group keeps its inode table and bitmaps.
 type GroupDesc struct {
-	Group      uint32
-	InodeTable uint64
+	Group       uint32
+	InodeTable  uint64
+	BlockBitmap uint64
+	InodeBitmap uint64
+	Flags       uint16
 }
 
 // GroupDescs reads the group descriptor table, which sits in the block right
@@ -176,14 +185,18 @@ func (d *Device) GroupDescs() ([]GroupDesc, error) {
 	out := make([]GroupDesc, 0, sb.GroupCount)
 	for g := uint32(0); g < sb.GroupCount; g++ {
 		o := int(g) * int(sb.DescSize)
-		if o+8 > len(raw) {
+		if o+32 > len(raw) {
 			break
 		}
-		it := uint64(le.Uint32(raw[o+0x08:]))
-		if sb.Is64Bit() && sb.DescSize >= 64 && o+0x2C <= len(raw) {
-			it |= uint64(le.Uint32(raw[o+0x28:])) << 32
+		field := func(lo, hi int) uint64 {
+			v := uint64(le.Uint32(raw[o+lo:]))
+			if sb.Is64Bit() && sb.DescSize >= 64 && o+hi+4 <= len(raw) {
+				v |= uint64(le.Uint32(raw[o+hi:])) << 32
+			}
+			return v
 		}
-		out = append(out, GroupDesc{Group: g, InodeTable: it})
+		out = append(out, GroupDesc{Group: g, BlockBitmap: field(0x00, 0x20), InodeBitmap: field(0x04, 0x24),
+			InodeTable: field(0x08, 0x28), Flags: le.Uint16(raw[o+0x12:])})
 	}
 	return out, nil
 }

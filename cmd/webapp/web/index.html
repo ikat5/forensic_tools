@@ -6,6 +6,7 @@
 <title>Files</title>
 <link rel="icon" href="icons/folder.svg">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/recover.css">
 </head>
 <body>
 <div class="window">
@@ -23,7 +24,7 @@
       <button type="button" class="icon-btn" id="forward" aria-label="Forward" title="Forward (Alt+Right)"><i class="ic ic-forward"></i></button>
       <div class="pathbar" id="pathbar"></div>
       <button type="button" class="icon-btn" id="ops-btn" aria-label="File operations" title="File operations" hidden></button>
-      <button type="button" class="icon-btn" id="rescan-btn" aria-label="Rescan disk" title="Rescan disk" hidden><i class="ic ic-refresh"></i></button>
+      <div class="head-actions" id="recover-actions" hidden></div>
       <button type="button" class="icon-btn" id="search-btn" aria-label="Search in folder" title="Search in folder"><i class="ic ic-search-folder"></i></button>
       <div class="split">
         <button type="button" class="icon-btn" id="view-btn" aria-label="List view" title="List view (Ctrl+1)"><i class="ic ic-list"></i></button>
@@ -38,13 +39,18 @@
     </header>
     <div class="infobar" id="infobar" hidden></div>
     <div class="note" id="note" role="note" hidden></div>
-    <div class="view" id="view" tabindex="0" aria-label="Files"></div>
-    <div class="legend" id="legend" hidden>
-      <span><i class="status s-identical">✓</i>Identical</span>
-      <span><i class="status s-damaged">!</i>Damaged</span>
-      <span><i class="status s-unknown">?</i>Unknown</span>
+    <div class="view-row">
+      <div class="view-col">
+        <div class="view" id="view" tabindex="0" aria-label="Files"></div>
+        <div class="legend" id="legend" hidden>
+          <span><i class="status s-identical">✓</i>Identical</span>
+          <span><i class="status s-damaged">!</i>Damaged</span>
+          <span><i class="status s-unknown">?</i>Unknown</span>
+        </div>
+        <div class="statusbar" id="status" role="status" hidden></div>
+      </div>
+      <aside class="evidence" id="evidence" aria-label="How this file was recovered" hidden></aside>
     </div>
-    <div class="statusbar" id="status" role="status" hidden></div>
   </main>
 </div>
 <div class="toast-host" id="toasts" aria-live="polite"></div>

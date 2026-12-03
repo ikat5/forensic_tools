@@ -245,3 +245,80 @@ This app deletes with `debugfs rm`, which leaves the extent tree, so inode recov
   Shift+Delete, Alt+Up/Home, Backspace, Esc), real clicks, a real file-picker upload and a real CDP drag of a
   3-item selection. Ctrl/Shift/Alt drags, desktop file drops, the OS image paste, Ctrl+click and the rubber band
   used synthetic DOM events, because the automation cannot hold modifiers during a drag or reach the OS clipboard.
+
+## 11. RECOVERY_UX_PROMPT, phase R0: where the events come from
+
+Checked 2026-12-04 against commit `ab269db`.
+
+**Scanner passes (`internal/scanner/scanner.go`, `Run`)** and the events each one gives:
+
+| stage | code | progress | found |
+|---|---|---|---|
+| `open` | superblock + group descriptors (`New`), then `recoverNames` | directory blocks read | – |
+| `inodes` | first half of `passInodes`: every inode, collect deleted ones with an extent tree | inode-table blocks, per group | – |
+| `extents` | second half of `passInodes`: `extract` each collected inode | the file's own extents | each file written |
+| `journal` | `passJournal` → `journal.Scan` | journal blocks as they are read | each file written |
+| `carve` (deep) | `passCarve` → `carver.Scan` | blocks read, through the `skip` callback | each file written |
+| `verify` | after the passes: one event per result with SHA-256 and first bytes | – | – |
+| `done` | end of `Run` | elapsed time | – |
+
+- Today `passInodes` reads an inode and follows its extents in one loop. Splitting it into "collect, then follow"
+  keeps the order of reads and writes per file, so the results stay the same.
+- `carver.Scan` needs no change: it calls `skip(block)` for every block, so progress and cancel go through it.
+- `journal` needs one optional hook (called for each journal block read).
+
+**Extents.** `extract` has them (`dev.Extents(in)`), but `report.Result` only keeps `FirstBlk`. R1 adds
+`Extents [][2]uint64` (`[start block, count]`). A carved file has no extents; it is assumed contiguous, so its range
+is `[block, ceil(size / block size)]`.
+
+**Group descriptors, bitmaps, journal inode (`internal/ext4`).**
+- `GroupDescs` reads only the inode table start. The block bitmap (0x00, high 0x20), inode bitmap (0x04, high 0x24)
+  and flags (0x12) are in the same 64-byte record. `BLOCK_UNINIT` (0x2) means the bitmap on disk is not valid and
+  the group is free except for its metadata.
+- The superblock struct needs `s_feature_ro_compat` (0x64, `sparse_super` = 0x1: which groups have a backup
+  superblock) and `s_reserved_gdt_blocks` (0xCE).
+- The journal is inode `SB.JournalInum` (8): `ReadInode` + `Extents`.
+- `web.img` uses `flex_bg`: **the inode tables of all 4 groups sit in group 0** (blocks 73–2120) and the 16 MB journal
+  is in group 2 (65536–69631). So the real disk map has one purple area at the start, not one per group as in
+  `RecoverScan.dc.html`. The map shows the real layout.
+
+## 12. RECOVERY_UX_PROMPT, phases R1–R5: decisions
+
+- **Progress events are merged, not dropped.** At most 30 a second, but the block ranges of a skipped event travel
+  with the next one, and one event closes each stage. The map can therefore light every square that was read.
+- **Extra fields** (all additive): `scanner.FoundFile.CardBlock` (the block that held the inode record, or the journal
+  block with the older copy) and `.Result`; `Event.ElapsedMs`; `evidence.cardBlock/cardCell/overwrittenBlocks/inUseBlocks`;
+  `diskmap.image/blocksPerGroup`; the SSE `found` event has the display name, the dropdown type, `sha256` (the key it
+  shares with `verify` and the item), `overwritten` and `hidden`; `verify` has `status`.
+- **Where the mutex matters.** A deep scan holds the disk mutex, so nothing the live scan needs may wait for it:
+  `vfs.Generation()` is atomic, the scan caches the disk layout before the engine starts, and `DiskMap` uses it.
+  Other requests (folders, uploads) still wait for the scan.
+- `vfs.WithSnapshot` replaces `Hashes`: the live hashes, the deleted log and the scan now come from one lock, so
+  `found` events already know whether a file is really lost.
+- **API change:** `POST /api/recover/scan` answers 202 `{scanId, cached}`; the items are at
+  `GET /api/recover/scan/{id}/results?type=` (it waits for a running scan). The last recover step of the curl script in
+  MASTER_PROMPT 14 needs that extra call.
+- **A piece is one block.** The explainer says "pieces at blocks 9–13", so a 1 MB file has 254 pieces, not 1 (extents).
+- **The map looks different from `RecoverScan.dc.html`**: with `flex_bg` all index cards are at the start of the disk.
+  Legend entries were added for disk layout (superblock, bitmaps) and overwritten.
+- **Back** from the results goes to the Recover home: "View results" replaces the scan screen in the history.
+- **User change after R5:** `#recover` is the page with a box per file type again, not the
+  explainer and dropdown of `RecoverHome.dc.html`. A box starts the live scan. The explainer moved to `#recover/how`,
+  behind a "How it works" box and header button, so "Hide explainer" is gone. The sidebar always opens the boxes.
+- **Scan screen restyled after R5** (asked for: vibrant, less boxed): one surface with the same photo, the progress bar
+  split into the stages, each stage in the colour its squares have on the map, and the files as a strip of pictures. The
+  "Now:" box and the green Done banner are gone: the sentence under the headline says what happens and then the outcome,
+  and *View results* takes the place of the percentage. Map colours differ from the spec: used is teal, disk layout
+  amber, overwritten red, and a square being read flashes white. With no files found the buttons are Deep Scan and
+  Choose another type.
+- **Home background:** `web/img/recover-bg.jpg` is the inside of a hard disk, "Free hard drive photo" from rawpixel
+  (https://www.rawpixel.com/image/5906616/photo-image-public-domain-technology-free), CC0 1.0, mirrored. It replaces the
+  drawn disk. The colour icons of the boxes, `web/icons/type-*.svg`, are our own drawings.
+- The scan id, type and Deep Scan choice are in
+  `sessionStorage`. After a server restart the old id is unknown, which also shows as "the disk changed".
+- **Carving reads used space too** (engine behaviour, unchanged), so a deep scan can list parts of files that still
+  exist as Unknown. Exact copies are hidden; for the others the panel says that the space is in use.
+- **Journal pass:** `debugfs` never writes the journal, so on `web.img` it finds nothing. Finds in the journal
+  (blue outline, "Index card found in the journal") were not seen with real data.
+- **How it was checked:** Chrome on throwaway disks (port 8099), reduced motion with
+  `--force-prefers-reduced-motion`, a 560 px window, and `player.js` in a small Node simulation (not in the repo).

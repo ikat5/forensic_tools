@@ -78,6 +78,7 @@ func run(c config) error {
 		Handler:           newServer(fsys, rec, c.maxUpload<<20, isLoopback(ln.Addr())).handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	srv.RegisterOnShutdown(rec.Close) // ends running scans, and with them their event streams
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 1)

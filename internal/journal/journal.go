@@ -41,6 +41,10 @@ type Journal struct {
 	BlockSize uint32
 	Sequence  uint32
 	Incompat  uint32
+
+	// OnRead, if set, is called before journal block i (filesystem block
+	// fsBlock) is read. Returning false refuses the read, which ends a scan early.
+	OnRead func(i int, fsBlock uint64) bool
 }
 
 func (j *Journal) has(f uint32) bool { return j.Incompat&f != 0 }
@@ -101,6 +105,9 @@ func (j *Journal) readJBlock(i int) ([]byte, error) {
 	if i < 0 || i >= len(j.blocks) {
 		return nil, errors.New("journal block index out of range")
 	}
+	if j.OnRead != nil && !j.OnRead(i, j.blocks[i]) {
+		return nil, errors.New("journal scan stopped")
+	}
 	return j.dev.ReadBlock(j.blocks[i])
 }
 
@@ -152,6 +159,7 @@ type Version struct {
 	FSBlock  uint64
 	Sequence uint32
 	Data     []byte
+	Block    uint64 // where in the filesystem this copy sits (a block of the journal)
 }
 
 // Scan walks the journal and returns every recorded copy of the filesystem
@@ -190,7 +198,7 @@ func (j *Journal) Scan(want map[uint64]bool) ([]Version, error) {
 					if flags&TagEscaped != 0 && len(cp) >= 4 {
 						be.PutUint32(cp[0:], Magic) // restore an escaped block
 					}
-					out = append(out, Version{fsBlock, seq, cp})
+					out = append(out, Version{fsBlock, seq, cp, j.blocks[dataIdx]})
 				}
 			}
 			dataIdx++
@@ -228,6 +236,7 @@ func InodeTableMap(dev *ext4.Device, gds []ext4.GroupDesc) map[uint64]uint32 {
 type GhostInode struct {
 	Inode    *ext4.Inode
 	Sequence uint32
+	Block    uint64 // the journal block that held this copy
 }
 
 // RecoverInodes scans journal history for older inode-table blocks and returns
@@ -255,7 +264,7 @@ func (j *Journal) RecoverInodes(dev *ext4.Device, gds []ext4.GroupDesc) ([]Ghost
 			if in == nil || !in.PlausibleFile() || !in.HasExtentTree() {
 				continue
 			}
-			out = append(out, GhostInode{in, v.Sequence})
+			out = append(out, GhostInode{in, v.Sequence, v.Block})
 		}
 	}
 	return out, nil

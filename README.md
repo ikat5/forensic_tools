@@ -85,14 +85,16 @@ creating), `--addr` (default `127.0.0.1:8080`), `--reset`, `--seed <folder>`,
 
 | | |
 |---|---|
-| ![A folder with four files selected](docs/screenshots/files.png) | ![Recover: choose a file type](docs/screenshots/recover.png) |
-| **Files**: grid and list views, Ctrl+C / Ctrl+X / Ctrl+V, drag and drop, Undo | **Recover**: choose what to look for (Deep Scan also carves free space) |
-| ![Recover scanning the disk](docs/screenshots/recover-scan.png) | ![The Trash](docs/screenshots/trash.png) |
-| **Scan**: the engine's passes with real numbers from the superblock, then the files with ✓ ! ? status | **Trash**: Restore, Delete Permanently, Empty |
+| ![A folder with four files selected](docs/screenshots/files.png) | ![Recover: a box for every file type](docs/screenshots/recover.png) |
+| **Files**: grid and list views, Ctrl+C / Ctrl+X / Ctrl+V, drag and drop, Undo | **Recover**: click a file type to scan for it |
+| ![The live scan with the disk map](docs/screenshots/recover-scan.png) | ![A damaged file and how it was recovered](docs/screenshots/recover-results.png) |
+| **Live scan**: the real disk as squares, read in front of you | **Results**: where each file was on the disk and what proves it |
 | ![A recovered PDF in the viewer](docs/screenshots/viewer.png) | ![Search results](docs/screenshots/search.png) |
 | **Viewer**: images (←/→), PDF, audio/video player, text editor (Ctrl+S) | **Search** (Ctrl+F), **Recent** and **Starred** |
-| ![Other Locations with the virtual disk](docs/screenshots/network.png) | |
-| **Network**: the virtual disk and its free space | |
+| ![Other Locations with the virtual disk](docs/screenshots/network.png) | ![The Trash](docs/screenshots/trash.png) |
+| **Network**: the virtual disk and its free space | **Trash**: Restore, Delete Permanently, Empty |
+| ![The animated explainer](docs/screenshots/recover-how.png) | |
+| **How it works**: five short animations about deleted files | |
 
 ### How to use it
 
@@ -104,10 +106,17 @@ creating), `--addr` (default `127.0.0.1:8080`), `--reset`, `--seed <folder>`,
   in the viewer, player or text editor.
 - **Trash:** Restore puts items back in their original folder. Empty deletes
   them from the disk; after that only Recover may bring them back.
-- **Recover:** pick a file type. The scan screen shows each pass of the engine
-  (inode table, extent trees, jbd2 journal, names, carving, SHA-256 check).
-  Then the deleted files appear, newest first. Right-click › *Restore to
-  Original Location* or *Restore to…*, or Ctrl+C here and Ctrl+V in any folder.
+- **Recover:** click the box of a file type and the scan starts. The *How it
+  works* box explains in five short animations how a deleted file can come back.
+  The live scan shows a map of the disk:
+  index cards (inode tables) and the journal light up as they are read, and the
+  squares of each deleted file turn orange when it is found. *Skip animation*
+  jumps to the end, *Cancel* stops the scan.
+- **Results:** select a file to see where its pieces were and five steps of
+  evidence (index card, name, pieces, first bytes, fingerprint). Restore it from
+  the panel or the right-click menu, or Ctrl+C here and Ctrl+V in any folder.
+  *Replay the scan* plays the same scan again. After a restore the disk has
+  changed, so the page asks you to scan again.
 
 ### How it works
 
@@ -131,12 +140,17 @@ cmd/webapp        HTTP API, security headers, the web files embedded in the bina
    time, inode and SHA-256 of each deleted file into a deletion log in
    `disk/web-state.json`.
 3. **Every write bumps a generation number.** Recover keeps one scan per
-   generation. When the disk changes, the old scan is stale (409 `stale_scan`)
-   and the page scans again by itself.
+   generation, for all file types. When the disk changes, the old scan is stale
+   (409 `stale_scan`) and the page offers *Scan again*.
 4. **A scan opens the image read-only** and runs the engine: the deleted-inode
    pass (inodes with a deletion time and no links, rebuilt from their extent
    trees), the jbd2 journal pass (older copies of inode-table blocks), and with
-   Deep Scan the signature carver over free space.
+   Deep Scan the signature carver. The scan runs in the background and records
+   every step (stages, block ranges read, files found, checks). The browser gets
+   them as Server-Sent Events from `GET /api/recover/scan/<id>/events`, and
+   `GET /api/recover/diskmap` says what each part of the disk holds. The live
+   scan shows only this data. A scan often takes less than a second, so the
+   page plays the events slower and says how long the real scan took.
 5. **Each result is checked**, not just found. Its name comes from the deletion
    log (matched by inode), then from directory-entry slack, else a made-up name.
    Its status compares its SHA-256 with the log:
@@ -159,6 +173,8 @@ What to know:
 - Uploaded files are served with `nosniff`, a sandbox CSP, and as downloads for
   anything but images, PDF, plain text, audio and video, so an uploaded `.html`
   or `.svg` never runs.
+- The photo on the Recover page is public domain (CC0, from rawpixel). It is
+  embedded in the binary, so the app still works offline.
 - Temporary files (scan folders, uploads) live under the system temp folder
   and are removed afterwards.
 

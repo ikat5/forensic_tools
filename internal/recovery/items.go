@@ -16,54 +16,68 @@ import (
 	"recovery-lab/internal/vfs"
 )
 
-// buildItems turns scanner results into items, sorted most recently deleted
-// first (items without a log entry last), with IDs in that order.
+// matcher names, dates and labels scanner results by comparing them with the
+// deleted log and the files that still exist.
+type matcher struct {
+	bySHA     map[string]vfs.DeletedEntry
+	byIno     map[uint32]vfs.DeletedEntry
+	live      map[string]string
+	restored  map[string]bool
+	blockSize uint64
+}
+
+func newMatcher(log []vfs.DeletedEntry, live map[string]string, restored map[string]bool, blockSize uint64) *matcher {
+	m := &matcher{bySHA: map[string]vfs.DeletedEntry{}, byIno: map[uint32]vfs.DeletedEntry{},
+		live: live, restored: restored, blockSize: blockSize}
+	for _, e := range log { // oldest first, so the newest entry wins
+		m.bySHA[e.SHA256] = e
+		m.byIno[e.Inode] = e
+	}
+	return m
+}
+
+// item turns one scanner result into an item without an ID.
 //
 //   - log match by SHA-256 → Identical, named and dated from the log;
 //   - else log match by inode → Damaged (the blocks were reused);
 //   - else Unknown, named from directory slack, or recovered_<inode> / carved_<offset>.
-func buildItems(results []report.Result, log []vfs.DeletedEntry, live map[string]string,
-	restored map[string]bool, blockSize uint64) []Item {
-	bySHA := map[string]vfs.DeletedEntry{}
-	byIno := map[uint32]vfs.DeletedEntry{}
-	for _, e := range log { // oldest first, so the newest entry wins
-		bySHA[e.SHA256] = e
-		byIno[e.Inode] = e
+func (m *matcher) item(x report.Result) Item {
+	it := Item{Format: x.Format, Size: int64(x.Size), SHA256: x.SHA256, Method: methodKey(x.Method),
+		Inode: x.Inode, Status: Unknown, host: x.OutPath, Restored: m.restored[x.SHA256]}
+	e, ok := m.bySHA[x.SHA256]
+	if ok {
+		it.Status = Identical
+	} else if x.Inode != 0 {
+		if e, ok = m.byIno[x.Inode]; ok {
+			it.Status = Damaged
+		}
 	}
-	items := make([]Item, 0, len(results))
-	for _, x := range results {
-		it := Item{Format: x.Format, Size: int64(x.Size), SHA256: x.SHA256, Method: methodKey(x.Method),
-			Inode: x.Inode, Status: Unknown, host: x.OutPath, Restored: restored[x.SHA256]}
-		e, ok := bySHA[x.SHA256]
-		if ok {
-			it.Status = Identical
-		} else if x.Inode != 0 {
-			if e, ok = byIno[x.Inode]; ok {
-				it.Status = Damaged
-			}
-		}
-		switch {
-		case ok:
-			t := e.DeletedAt
-			it.DeletedAt, it.OriginalPath = &t, e.OriginalPath
-			it.Name, it.NameSource = path.Base(e.OriginalPath), "log"
-		case x.Name != "":
-			it.Name, it.NameSource = vfs.Sanitize(x.Name), "dirent"
-		}
-		it.Type, it.Ext = classify(x, it.Name)
-		if it.Name == "" {
-			it.NameSource = "generated"
-			if x.Inode != 0 {
-				it.Name = fmt.Sprintf("recovered_%d.%s", x.Inode, it.Ext)
-			} else {
-				it.Name = fmt.Sprintf("carved_%d.%s", x.FirstBlk*blockSize, it.Ext)
-			}
-		}
-		if loc, ok := live[x.SHA256]; ok {
-			it.LiveCopyAt = &loc
-		}
-		items = append(items, it)
+	switch {
+	case ok:
+		t := e.DeletedAt
+		it.DeletedAt, it.OriginalPath, it.uploadSHA = &t, e.OriginalPath, e.SHA256
+		it.Name, it.NameSource = path.Base(e.OriginalPath), "log"
+	case x.Name != "":
+		it.Name, it.NameSource = vfs.Sanitize(x.Name), "dirent"
 	}
+	it.Type, it.Ext = classify(x, it.Name)
+	if it.Name == "" {
+		it.NameSource = "generated"
+		if x.Inode != 0 {
+			it.Name = fmt.Sprintf("recovered_%d.%s", x.Inode, it.Ext)
+		} else {
+			it.Name = fmt.Sprintf("carved_%d.%s", x.FirstBlk*m.blockSize, it.Ext)
+		}
+	}
+	if loc, ok := m.live[x.SHA256]; ok {
+		it.LiveCopyAt = &loc
+	}
+	return it
+}
+
+// sortItems puts the most recently deleted first (items without a log entry
+// last) and numbers them in that order.
+func sortItems(items []Item) {
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i].DeletedAt, items[j].DeletedAt
 		switch {
@@ -77,7 +91,6 @@ func buildItems(results []report.Result, log []vfs.DeletedEntry, live map[string
 	for i := range items {
 		items[i].ID = fmt.Sprint(i + 1)
 	}
-	return items
 }
 
 func methodKey(m report.Method) string {

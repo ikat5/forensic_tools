@@ -52,7 +52,7 @@ export function selectKeys(list) {
 /** Drag on empty space draws a rubber band that selects the items it touches. */
 export function setupRubberBand(view) {
   view.addEventListener('mousedown', (e) => {
-    if (e.button !== 0 || e.target.closest('.item, .list-head, button, input')) return;
+    if (e.button !== 0 || e.target.closest('.item, .list-head, button, input, .rx-page')) return;
     if (e.offsetX > view.clientWidth || e.offsetY > view.clientHeight) return; // on a scrollbar
     e.preventDefault();
     view.focus({ preventScroll: true });

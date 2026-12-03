@@ -214,9 +214,11 @@ func TestRecoverByType(t *testing.T) {
 	if again.ScanID == res.ScanID || len(again.Items) != 0 {
 		t.Fatalf("after restore: %+v (the restored jpg must not show again)", again.Items)
 	}
-	// res reused the pass TypeCounts ran; again ran a new one and read the superblock
-	if !res.Cached || again.Cached || again.FS.Inodes == 0 || again.FS.BlockSize == 0 || again.FS.Groups == 0 {
-		t.Fatalf("cached/fs: res.Cached=%v again.Cached=%v fs=%+v", res.Cached, again.Cached, again.FS)
+	if id, cached := r.Start(false); id != again.ScanID || !cached {
+		t.Fatalf("Start = %s, %v, want the finished scan %s", id, cached, again.ScanID)
+	}
+	if again.FS.Inodes == 0 || again.FS.BlockSize == 0 || again.FS.Groups == 0 {
+		t.Fatalf("fs = %+v", again.FS)
 	}
 	if _, err := os.Stat(oldDir); !os.IsNotExist(err) {
 		t.Fatalf("old scan folder not removed: %v", err)
@@ -284,7 +286,7 @@ func readAll(fh *os.File) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-func TestBuildItems(t *testing.T) {
+func TestItems(t *testing.T) {
 	t1 := time.Date(2026, 11, 30, 1, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
 	log := []vfs.DeletedEntry{
@@ -300,7 +302,12 @@ func TestBuildItems(t *testing.T) {
 		{Method: report.MethodInode, Inode: 16, SHA256: "fff", Ext: "bin"},
 	}
 	live := map[string]string{"fff": "/Downloads/still-here.bin"}
-	items := buildItems(results, log, live, map[string]bool{"ddd": true}, 4096)
+	m := newMatcher(log, live, map[string]bool{"ddd": true}, 4096)
+	var items []Item
+	for _, x := range results {
+		items = append(items, m.item(x))
+	}
+	sortItems(items)
 
 	type row struct{ id, name, src, status, method, typ string }
 	want := []row{

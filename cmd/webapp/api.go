@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"path"
 
-	"recovery-lab/internal/recovery"
 	"recovery-lab/internal/vfs"
 )
 
@@ -45,7 +44,11 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/trash/empty", s.trashEmpty)
 	// recover
 	mux.HandleFunc("GET /api/recover/types", s.recoverTypes)
+	mux.HandleFunc("GET /api/recover/diskmap", s.recoverDiskMap)
 	mux.HandleFunc("POST /api/recover/scan", s.recoverScan)
+	mux.HandleFunc("GET /api/recover/scan/{id}/events", s.recoverEvents)
+	mux.HandleFunc("POST /api/recover/scan/{id}/cancel", s.recoverCancel)
+	mux.HandleFunc("GET /api/recover/scan/{id}/results", s.recoverResults)
 	mux.HandleFunc("GET /api/recover/{scanId}/{id}/raw", s.recoverRaw)
 	mux.HandleFunc("GET /api/recover/{scanId}/{id}/info", s.recoverInfo)
 	mux.HandleFunc("POST /api/recover/restore", s.recoverRestore)
@@ -426,90 +429,4 @@ func (s *server) trashEmpty(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, ok)
-}
-
-// -------------------------------------------------------------- recover
-
-func (s *server) recoverTypes(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	counts, err := s.rec.TypeCounts(q.Get("deep") == "1", q.Get("showExisting") == "1")
-	if err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	writeJSON(w, counts)
-}
-
-func (s *server) recoverScan(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Type         string `json:"type"`
-		Deep         bool   `json:"deep"`
-		ShowExisting bool   `json:"showExisting"`
-	}
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	if req.Type == "" {
-		req.Type = "all"
-	}
-	res, err := s.rec.Scan(req.Type, req.Deep, req.ShowExisting)
-	if err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	writeJSON(w, res)
-}
-
-func (s *server) recoverRaw(w http.ResponseWriter, r *http.Request) {
-	f, it, err := s.rec.Open(r.PathValue("scanId"), r.PathValue("id"))
-	if err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	defer f.Close()
-	serveFile(w, r, it.Name, f, r.URL.Query().Get("download") == "1")
-}
-
-// statusReason is the tooltip text for each status emblem.
-var statusReason = map[string]string{
-	recovery.Identical: "Byte-identical: its SHA-256 matches the file that was deleted.",
-	recovery.Damaged:   "Damaged: the file was deleted, but some of its blocks were reused by newer files, so the content differs.",
-	recovery.Unknown:   "Unknown: there is no record of this file being deleted here, so the content cannot be checked.",
-}
-
-func (s *server) recoverInfo(w http.ResponseWriter, r *http.Request) {
-	it, err := s.rec.Item(r.PathValue("scanId"), r.PathValue("id"))
-	if err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	writeJSON(w, struct {
-		recovery.Item
-		Mime   string `json:"mime"`
-		Reason string `json:"reason"`
-		Note   string `json:"note"`
-	}{it, mimeOf(it.Name, false), statusReason[it.Status],
-		"Deleted files with identical content are shown once."})
-}
-
-func (s *server) recoverRestore(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ScanID string   `json:"scanId"`
-		IDs    []string `json:"ids"`
-		To     string   `json:"to"`
-	}
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	if req.To == "" {
-		req.To = "original"
-	}
-	paths, err := s.rec.Restore(req.ScanID, req.IDs, req.To)
-	if err != nil {
-		writeErr(w, r, err, map[string]any{"paths": paths})
-		return
-	}
-	writeJSON(w, map[string]any{"paths": paths})
 }

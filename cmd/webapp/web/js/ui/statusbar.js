@@ -1,8 +1,6 @@
 // The floating status bar at the bottom right.
 import { state, selectedEntries } from '../state.js';
-import { esc, fmtSize, quoted, plural } from '../util.js';
-
-const HINT = { recover: 'Right-click › Restore, or Ctrl+C and paste into any folder' };
+import { fmtSize, quoted, plural } from '../util.js';
 
 /** Updates the status bar: selection summary, or item count and free space. */
 export function updateStatus() {
@@ -21,7 +19,6 @@ export function updateStatus() {
     text = plural(state.entries.length, 'item', 'items');
     if (state.disk) text += `, free space ${fmtSize(state.disk.free)}`;
   }
-  const hint = HINT[state.route.kind];
-  el.innerHTML = `<span>${esc(text)}</span>` + (hint ? `<span class="hint">${esc(hint)}</span>` : '');
+  el.textContent = text;
   el.hidden = false;
 }

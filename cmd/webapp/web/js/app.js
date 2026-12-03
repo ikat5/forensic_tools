@@ -60,7 +60,9 @@ async function show(route) {
   $('#infobar').hidden = true;
   $('#note').hidden = true;
   $('#legend').hidden = true;
-  $('#rescan-btn').hidden = true;
+  $('#recover-actions').hidden = true;
+  $('#evidence').hidden = true;
+  $('.split').hidden = false;
   $('#search-btn').hidden = false;
   view.scrollTop = 0;
   if (route.kind !== 'search') view.focus({ preventScroll: true }); // typing stays in the search entry
@@ -145,7 +147,6 @@ $('#view-opts').addEventListener('click', (e) => viewOptions(e.currentTarget));
 $('#search-btn').addEventListener('click', () => startSearch(currentDir() || '/'));
 $('#side-search').addEventListener('click', () => startSearch('/'));
 $('#ops-btn').addEventListener('click', showOps);
-$('#rescan-btn').addEventListener('click', () => VIEWS[state.route.kind]?.handlers.rescan?.());
 $('#fullscreen').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen?.().catch(() => {});

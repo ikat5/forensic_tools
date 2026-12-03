@@ -1,4 +1,4 @@
-// Hash routes (#/Documents, #trash, #recover/image, #network, #recent, #starred, #search?path=&q=)
+// Hash routes (#/Documents, #trash, #recover, #recover/how, #recover/image, #recover/scan/<id>, #network, #recent, #starred, #search?path=&q=)
 // with Back/Forward that know whether a forward step exists.
 import { state, emit } from './state.js';
 import { dirname } from './util.js';
@@ -20,16 +20,17 @@ export function routeFromHash(h = location.hash) {
     const q = new URLSearchParams(h.slice(h.indexOf('?') + 1));
     return { kind: 'search', path: q.get('path') || '/', q: q.get('q') || '' };
   }
-  const [k, arg] = h.split('/');
+  const [k, arg, id] = h.split('/');
   if (OTHER.includes(k)) return { kind: k };
-  if (k === 'recover') return { kind: 'recover', type: arg || '' }; // no type: the landing page
+  if (k === 'recover' && arg === 'scan' && id) return { kind: 'recover', type: '', scan: id };
+  if (k === 'recover') return { kind: 'recover', type: arg || '' }; // no type: the Recover home
   return { kind: 'files', path: '/' };
 }
 
 /** The hash of a route. */
 export function hashOf(r) {
   if (r.kind === 'files') return '#/' + r.path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
-  if (r.kind === 'recover') return r.type ? '#recover/' + r.type : '#recover';
+  if (r.kind === 'recover') return r.scan ? '#recover/scan/' + r.scan : r.type ? '#recover/' + r.type : '#recover';
   if (r.kind === 'search') return '#search?' + new URLSearchParams({ path: r.path || '/', q: r.q || '' });
   return '#' + r.kind;
 }

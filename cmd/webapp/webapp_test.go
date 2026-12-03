@@ -163,6 +163,18 @@ type entry struct {
 }
 
 // TestEndToEnd follows the section 14 curl script, then the paste sources.
+// scan starts a scan and returns its results for typ.
+func (a *app) scan(typ string) recovery.Result {
+	a.t.Helper()
+	var started struct{ ScanID string }
+	if st := a.call("POST", "/api/recover/scan", map[string]string{"type": typ}, &started); st != http.StatusAccepted {
+		a.t.Fatalf("scan = %d, want 202", st)
+	}
+	var res recovery.Result
+	a.ok("GET", "/api/recover/scan/"+started.ScanID+"/results?type="+typ, nil, &res)
+	return res
+}
+
 func TestEndToEnd(t *testing.T) {
 	a := newApp(t, map[string][]byte{"notes.txt": []byte("seeded notes"), "tune.mp3": []byte("ID3 fake")})
 
@@ -215,8 +227,7 @@ func TestEndToEnd(t *testing.T) {
 	if counts["image"] != 1 || counts["all"] != 1 || len(types) != 10 {
 		t.Fatalf("types = %v", types)
 	}
-	var scan recovery.Result
-	a.ok("POST", "/api/recover/scan", `{"type":"image"}`, &scan)
+	scan := a.scan("image")
 	if len(scan.Items) != 1 || scan.Items[0].Name != "vacation.jpg" || scan.Items[0].Status != "identical" {
 		t.Fatalf("scan = %+v", scan)
 	}
@@ -257,7 +268,7 @@ func TestEndToEnd(t *testing.T) {
 	a.upload("/Music", map[string][]byte{"song.mp3": []byte("ID3 song")})
 	a.ok("POST", "/api/fs/delete", `{"paths":["/Documents/report.pdf"]}`, nil)
 	a.ok("POST", "/api/fs/trash", `{"paths":["/Music/song.mp3"]}`, &trashed)
-	a.ok("POST", "/api/recover/scan", `{"type":"pdf"}`, &scan)
+	scan = a.scan("pdf")
 	if len(scan.Items) != 1 {
 		t.Fatalf("pdf scan = %+v", scan.Items)
 	}
@@ -467,4 +478,114 @@ func TestPrepareDisk(t *testing.T) {
 			t.Errorf("seedFolder(%s) = %s, want %s", name, got, want)
 		}
 	}
+}
+
+// sse reads an event stream to its end and returns "event data" lines.
+func (a *app) sse(id, lastEventID string) []string {
+	a.t.Helper()
+	req, _ := http.NewRequest("GET", a.srv.URL+"/api/recover/scan/"+id+"/events", nil)
+	if lastEventID != "" {
+		req.Header.Set("Last-Event-ID", lastEventID)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); resp.StatusCode != 200 || ct != "text/event-stream" {
+		a.t.Fatalf("events = %d %s", resp.StatusCode, ct)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	var out []string
+	for _, block := range strings.Split(strings.TrimSpace(string(body)), "\n\n") {
+		var ev, data string
+		for _, l := range strings.Split(block, "\n") {
+			if v, ok := strings.CutPrefix(l, "event: "); ok {
+				ev = v
+			} else if v, ok := strings.CutPrefix(l, "data: "); ok {
+				data = v
+			}
+		}
+		out = append(out, ev+" "+data)
+	}
+	return out
+}
+
+func TestScanStream(t *testing.T) {
+	a := newApp(t, nil)
+	a.upload("/Pictures", map[string][]byte{"cat.jpg": jpeg(300000)})
+	a.upload("/Documents", map[string][]byte{"doc.pdf": []byte("%PDF-1.4 text %%EOF")})
+	a.ok("POST", "/api/fs/delete", `{"paths":["/Pictures/cat.jpg","/Documents/doc.pdf"]}`, nil)
+
+	var st struct {
+		ScanID string
+		Cached bool
+	}
+	if code := a.call("POST", "/api/recover/scan", `{"type":"image","deep":true}`, &st); code != 202 || st.Cached {
+		t.Fatalf("scan = %d %+v", code, st)
+	}
+	first := a.sse(st.ScanID, "")
+	var order []string
+	found, verified := 0, 0
+	for _, l := range first {
+		ev, data, _ := strings.Cut(l, " ")
+		var m struct {
+			Stage  string
+			Found  *struct{ Name, Type, FoundIn string }
+			Verify *struct{ Status string }
+		}
+		if err := json.Unmarshal([]byte(data), &m); err != nil {
+			t.Fatalf("%s: %v", l, err)
+		}
+		switch ev {
+		case "stage":
+			order = append(order, m.Stage)
+		case "found":
+			found++
+			if verified > 0 || m.Found.Name == "" {
+				t.Errorf("found after verify, or without a name: %s", data)
+			}
+		case "verify":
+			verified++
+		}
+	}
+	if strings.Join(order, " ") != "open inodes extents journal carve verify" || !strings.HasPrefix(first[len(first)-1], "done ") {
+		t.Fatalf("stages %v, last %s", order, first[len(first)-1])
+	}
+	if found < 2 || found != verified {
+		t.Fatalf("%d found, %d verified", found, verified)
+	}
+
+	// a second subscriber, and a replay of the cached scan, get the same sequence
+	if code := a.call("POST", "/api/recover/scan", `{"type":"pdf","deep":true}`, &st); code != 202 || !st.Cached {
+		t.Fatalf("second scan = %d %+v, want the cached one", code, st)
+	}
+	if again := a.sse(st.ScanID, ""); strings.Join(again, "\n") != strings.Join(first, "\n") {
+		t.Fatal("the replay differs from the first stream")
+	}
+	if rest := a.sse(st.ScanID, "2"); strings.Join(rest, "\n") != strings.Join(first[3:], "\n") {
+		t.Fatal("Last-Event-ID must resume after that event")
+	}
+
+	var res recovery.Result
+	a.ok("GET", "/api/recover/scan/"+st.ScanID+"/results?type=image", nil, &res)
+	if len(res.Items) != 1 || res.Items[0].Evidence == nil || len(res.Items[0].Evidence.Cells) == 0 {
+		t.Fatalf("results = %+v", res.Items)
+	}
+	a.ok("POST", "/api/recover/scan/"+st.ScanID+"/cancel", nil, nil) // finished: stays usable
+	a.ok("GET", "/api/recover/scan/"+st.ScanID+"/results", nil, &res)
+
+	var m recovery.DiskMap
+	a.ok("GET", "/api/recover/diskmap?cells=100", nil, &m)
+	if len(m.Cells) == 0 || len(m.Cells) > 100 || m.TotalBlocks != 8192 {
+		t.Fatalf("diskmap = %+v", m)
+	}
+	a.apiErr("GET", "/api/recover/diskmap?cells=x", nil, 400, "invalid")
+	a.apiErr("GET", "/api/recover/scan/"+st.ScanID+"/results?type=x", nil, 400, "invalid")
+
+	// a write makes the scan stale
+	a.upload("/Desktop", map[string][]byte{"new.txt": []byte("x")})
+	a.apiErr("GET", "/api/recover/scan/"+st.ScanID+"/results", nil, 409, "stale_scan")
+	a.apiErr("GET", "/api/recover/scan/s_nope/events", nil, 409, "stale_scan")
+	a.apiErr("POST", "/api/recover/scan/s_nope/cancel", nil, 409, "stale_scan")
 }

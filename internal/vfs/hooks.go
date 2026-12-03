@@ -16,16 +16,31 @@ import (
 func (f *FS) WithLock(fn func(img string, gen uint64) error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return fn(f.img, f.gen)
+	return fn(f.img, f.gen.Load())
 }
 
-// Hashes walks the whole image and maps the SHA-256 of every live or
-// trashed file to where it is: its path, or "<original path> (in Trash)".
-// Missing hashes (seeded files) are computed once and stored.
-func (f *FS) Hashes() (m map[string]string, err error) {
+// Snapshot is the state of the disk that a scan compares its finds with.
+type Snapshot struct {
+	Image string
+	Gen   uint64
+	// Live maps the SHA-256 of every live or trashed file to where it is: its
+	// path, or "<original path> (in Trash)".
+	Live     map[string]string
+	Log      []DeletedEntry // oldest first
+	Restored map[string]bool
+}
+
+// WithSnapshot runs fn under the one disk mutex, like WithLock, with a
+// Snapshot taken under the same lock. Missing hashes (seeded files) are
+// computed once and stored.
+func (f *FS) WithSnapshot(fn func(Snapshot) error) (err error) {
 	defer f.begin()(&err)
-	m = map[string]string{}
-	return m, f.walkHashes("/", "/", "", m)
+	s := Snapshot{Image: f.img, Gen: f.gen.Load(), Live: map[string]string{},
+		Log: append([]DeletedEntry(nil), f.st.DeletedLog...), Restored: f.restored()}
+	if err := f.walkHashes("/", "/", "", s.Live); err != nil {
+		return err
+	}
+	return fn(s)
 }
 
 func (f *FS) walkHashes(phys, logical, suffix string, m map[string]string) error {
@@ -128,6 +143,10 @@ func (f *FS) mkdirAll(dir string) error {
 func (f *FS) Restored() map[string]bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.restored()
+}
+
+func (f *FS) restored() map[string]bool {
 	m := make(map[string]bool, len(f.st.Restored))
 	for _, s := range f.st.Restored {
 		m[s] = true
