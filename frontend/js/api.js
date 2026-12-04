@@ -1,5 +1,6 @@
 // fetch wrapper for the JSON API. Errors become ApiError {message, code, status, body}.
 import { toastError } from './ui/toast.js';
+import { isDesktop } from './desktop.js';
 
 export class ApiError extends Error {
   constructor(message, code, status, body) {
@@ -57,11 +58,14 @@ export async function putText(path, text) {
 export const rawURL = (path, { download = false, v = '' } = {}) =>
   `/api/fs/raw?path=${enc(path)}${download ? '&download=1' : ''}${v ? '&v=' + v : ''}`;
 
-/** Uploads one file into dir with upload progress; resolves to its new path. */
+/** Uploads one file into dir with upload progress; resolves to its new path. In the desktop file can be { id, name, size }: a file the user chose. */
 export function uploadFile(dir, file, onProgress) {
+  if (file.id !== undefined) return post('/api/desktop/upload', { id: file.id, dir, name: file.name }).then((r) => r.path);
+  const fd = new FormData();
+  fd.append('files', file, file.name);
+  // WebKitGTK crashes on a form sent to wails:// with XMLHttpRequest. Wails repairs fetch only, which has no progress.
+  if (isDesktop) return uploadForm(dir, file, fd);
   return new Promise((resolve, reject) => {
-    const fd = new FormData();
-    fd.append('files', file, file.name);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/fs/upload?path=' + enc(dir));
     xhr.upload.onprogress = (e) => onProgress?.(e.loaded);
@@ -74,4 +78,17 @@ export function uploadFile(dir, file, onProgress) {
     xhr.onerror = () => reject(new ApiError('The Files server is not reachable.', 'offline', 0, null));
     xhr.send(fd);
   });
+}
+
+async function uploadForm(dir, file, fd) {
+  let r;
+  try {
+    r = await fetch('/api/fs/upload?path=' + enc(dir), { method: 'POST', body: fd });
+  } catch {
+    throw new ApiError('The Files server is not reachable.', 'offline', 0, null);
+  }
+  let data = null;
+  try { data = await r.json(); } catch { /* not JSON */ }
+  if (r.ok && data?.paths?.length) return data.paths[0];
+  throw new ApiError(data?.error || `Upload of ${file.name} failed`, data?.code || 'http_' + r.status, r.status, data);
 }

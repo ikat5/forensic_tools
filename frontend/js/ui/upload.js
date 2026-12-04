@@ -54,6 +54,25 @@ export function pickAndUpload(dir) {
   input.click();
 }
 
+/** Uploads an Offer of the desktop program: { files, skipped }. Resolves to whether there was anything in it. */
+export async function uploadOffer(dir, offer) {
+  if (offer.skipped) skippedToast(offer.skipped);
+  await uploadFiles(dir, offer.files.map((f) => ({ ...f, name: f.name || pastedImageName() })));
+  return offer.files.length + offer.skipped > 0;
+}
+
+/** Desktop: uploads the files or the image that another program copied. WebKitGTK does not give them to the page. */
+export async function pasteFiles(dir) {
+  try {
+    return await uploadOffer(dir, await post('/api/desktop/paste'));
+  } catch (e) {
+    toastError(e);
+    return true;
+  }
+}
+
+const skippedToast = (n) => toast(`${plural(n, 'folder was', 'folders were')} skipped: only files can be uploaded`);
+
 /** Files from a drop or paste, skipping folders (they cannot be uploaded). */
 export function filesFrom(dt) {
   const items = [...(dt.items || [])];
@@ -69,6 +88,6 @@ export function filesFrom(dt) {
   } else {
     files.push(...(dt.files || []));
   }
-  if (skipped) toast(`${plural(skipped, 'folder was', 'folders were')} skipped: only files can be uploaded`);
+  if (skipped) skippedToast(skipped);
   return files;
 }

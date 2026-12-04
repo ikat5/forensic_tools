@@ -322,3 +322,36 @@ is `[block, ceil(size / block size)]`.
   (blue outline, "Index card found in the journal") were not seen with real data.
 - **How it was checked:** Chrome on throwaway disks (port 8099), reduced motion with
   `--force-prefers-reduced-motion`, a 560 px window, and `player.js` in a small Node simulation (not in the repo).
+
+## 13. DESKTOP_APP_PROMPT, phase D1: the window (Wails v3.1.0)
+
+- **Layout.** `cmd/webapp/web` is now `frontend/`, and the HTTP handlers moved from `cmd/webapp` to `internal/httpapi`, so
+  the desktop app and the developer web server share them. Both call the services in `internal/app`.
+  `internal/desktop` has what only the desktop needs and no cgo, so its tests run without GTK. `cmd/files-recovery` is the
+  window. The paths `cmd/webapp/web/…` in the older notes mean `frontend/…`.
+- **No port.** The page is `wails://localhost/`. Its requests are answered in the process by `desktop.Server`. The page
+  knows it is in the desktop because `location.protocol` is `wails:` (`js/desktop.js`).
+- **Order at the start.** Wails checks for a running instance inside `application.New` and ends the second process there.
+  Everything that touches the disk, `--reset` and the removal of old temp folders comes after it.
+- **Native functions are requests too** (`/api/desktop/…`), not bound methods: one way to call Go, one error format, and they
+  can be tested with `httptest`.
+- **Files of the computer have an id.** The page can upload only files that the user chose, dropped or pasted; it cannot
+  name a path.
+
+What does not work in WebKitGTK 2.52 and what the app does instead (checked on mutter 50 and on X11):
+
+| Problem | Instead |
+|---|---|
+| A form sent with `XMLHttpRequest` to `wails://` crashes the program in `webkit_uri_scheme_request_get_http_body` | `fetch`, which Wails repairs (no upload progress inside one file) |
+| `<audio>` and `<video>` do not play from `wails://` | the file as a Blob (`viewer.js`) |
+| The PDF viewer (PDF.js) does not run under the `sandbox` CSP of `/raw` | a Blob with the fixed type `application/pdf`. An HTML file renamed to `.pdf` stays a broken PDF. |
+| The paste event has neither images nor files | Go reads the GTK clipboard (`gtk.c`) |
+| Drag events have no Ctrl, Alt or Shift | Ctrl shows as `effectAllowed === 'copy'` (details in `dnd.js`), Alt counts if it is held when the drag starts. Pressing Alt later does nothing. |
+| `dragover` comes only when the mouse moves, and `dragleave` has no `relatedTarget` | `dragenter` accepts a drop too; leaving is noticed by the element entered last |
+| Wails ignores `Title` on a frameless window | `gtk_window_set_title` |
+| `user-select` needs the prefix `-webkit-` | both are in the CSS |
+
+- **Hostile files:** `evil.html` and `evil.svg` were opened in the viewer, in a frame, as the address of the window and
+  renamed to `.pdf`. Nothing ran. The page also has a CSP that allows only the app's own files.
+- **Window position:** a program cannot choose its position on Wayland, so only size and maximised state come back there.
+- **App id:** `org.recoverylab.FilesRecovery` on Wayland, `files-recovery` as `WM_CLASS` on X11.

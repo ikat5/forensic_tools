@@ -59,7 +59,7 @@ deleted files back with the recovery engine described further down.
 
 ### How to start it
 
-You need Go 1.22+ and `debugfs` (Ubuntu/Debian: `sudo apt install e2fsprogs`).
+You need Go 1.26+ and `debugfs` (Ubuntu/Debian: `sudo apt install e2fsprogs`).
 
 ```bash
 make web        # builds ./webapp (same as: go build -o webapp ./cmd/webapp)
@@ -121,10 +121,12 @@ creating), `--addr` (default `127.0.0.1:8080`), `--reset`, `--seed <folder>`,
 ### How it works
 
 ```
-browser (cmd/webapp/web: plain ES modules, no build step)
+browser (frontend/: plain ES modules, no build step)
    │  JSON over HTTP, 127.0.0.1 only
    ▼
-cmd/webapp        HTTP API, security headers, the web files embedded in the binary
+cmd/webapp        the web server
+internal/httpapi  HTTP API, security headers (shared with the desktop app)
+internal/app      Files, Trash, Recover, Disk: what the user can do
    ├── internal/vfs       folders, names, Trash, copy/cut/paste, Recent/Starred/Search, state file
    │      └── internal/disk   runs debugfs on disk/web.img (no mount, no root)
    └── internal/recovery  Recover: runs the scanner, sorts, names and checks what it finds
@@ -178,7 +180,7 @@ What to know:
 - Temporary files (scan folders, uploads) live under the system temp folder
   and are removed afterwards.
 
-Checks: `make vet test` (`go vet` and `go test -race` on `./cmd/... ./internal/...`).
+Checks: `make vet test` (`go vet` and `go test -race`; the desktop app is included if its GTK packages are installed).
 
 ---
 
@@ -189,9 +191,14 @@ recovery-lab/
 ├── cmd/
 │   ├── recover/         the recovery CLI
 │   ├── labsetup/        generates valid sample files (pure Go)
-│   └── webapp/          the Files web app (server + embedded web/ UI)
+│   ├── files-recovery/  the desktop app: the Files user interface in its own window
+│   └── webapp/          the Files web app (developer web server)
+├── frontend/            the user interface: HTML, CSS, JS, icons (embedded in both)
 ├── internal/
-│   ├── disk/            debugfs wrapper for the web app's disk
+│   ├── app/             what the user can do: Files, Trash, Recover, Disk
+│   ├── httpapi/         the JSON API over app
+│   ├── desktop/         desktop only: folders, settings, requests of the window
+│   ├── disk/            debugfs wrapper for the virtual disk
 │   ├── vfs/             folders, Trash, paste, Recent/Starred/Search
 │   ├── recovery/        Recover: scans, types, status, restore
 │   ├── ext4/            on-disk structures: superblock, inode, extent tree

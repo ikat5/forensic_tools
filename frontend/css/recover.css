@@ -12,7 +12,7 @@
 .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left; }
 .rx-tech { font-size: 13px; color: #ffffffb3; }
 .rx-tech summary { color: var(--text); width: fit-content; border-radius: 4px; }
-.rx-tech p, .s-log { margin: 8px 0 0; font: 12px/1.5 "Ubuntu Mono", "DejaVu Sans Mono", ui-monospace, monospace; user-select: text; }
+.rx-tech p, .s-log { margin: 8px 0 0; font: 12px/1.5 "Ubuntu Mono", "DejaVu Sans Mono", ui-monospace, monospace; -webkit-user-select: text; user-select: text; }
 
 /* ------------------------------------------------------------ explainer */
 #explainer { display: flex; flex-direction: column; gap: 16px; }

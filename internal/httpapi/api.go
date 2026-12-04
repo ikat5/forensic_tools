@@ -1,11 +1,11 @@
-package main
+package httpapi
 
 import (
 	"errors"
 	"io"
 	"net/http"
-	"path"
 
+	"recovery-lab/internal/app"
 	"recovery-lab/internal/vfs"
 )
 
@@ -27,14 +27,14 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/fs/trash", s.trash)
 	mux.HandleFunc("POST /api/fs/delete", s.deletePaths)
 	mux.HandleFunc("POST /api/fs/star", s.star)
-	mux.HandleFunc("GET /api/fs/recent", s.entries(func(r *http.Request) ([]vfs.Entry, error) { return s.fs.Recent() }))
-	mux.HandleFunc("GET /api/fs/starred", s.entries(func(r *http.Request) ([]vfs.Entry, error) { return s.fs.Starred() }))
+	mux.HandleFunc("GET /api/fs/recent", s.entries(func(r *http.Request) ([]vfs.Entry, error) { return s.Files.Recent() }))
+	mux.HandleFunc("GET /api/fs/starred", s.entries(func(r *http.Request) ([]vfs.Entry, error) { return s.Files.Starred() }))
 	mux.HandleFunc("GET /api/fs/search", s.entries(func(r *http.Request) ([]vfs.Entry, error) {
 		root := r.URL.Query().Get("path")
 		if root == "" {
 			root = "/"
 		}
-		return s.fs.Search(root, r.URL.Query().Get("q"))
+		return s.Files.Search(root, r.URL.Query().Get("q"))
 	}))
 	// trash
 	mux.HandleFunc("GET /api/trash", s.trashList)
@@ -74,30 +74,30 @@ func (s *server) entries(get func(*http.Request) ([]vfs.Entry, error)) http.Hand
 	return func(w http.ResponseWriter, r *http.Request) {
 		es, err := get(r)
 		if err != nil {
-			writeErr(w, r, err, nil)
+			WriteErr(w, r, err, nil)
 			return
 		}
-		writeJSON(w, withMime(es))
+		WriteJSON(w, withMime(es))
 	}
 }
 
 func (s *server) getDisk(w http.ResponseWriter, r *http.Request) {
-	d, err := s.fs.Disk()
+	d, err := s.Disk.Info()
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, d)
+	WriteJSON(w, d)
 }
 
 func (s *server) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	es, err := s.fs.List(q.Get("path"), q.Get("hidden") == "1")
+	es, err := s.Files.List(q.Get("path"), q.Get("hidden") == "1")
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, withMime(es))
+	WriteJSON(w, withMime(es))
 }
 
 type pathName struct {
@@ -107,30 +107,30 @@ type pathName struct {
 
 func (s *server) mkdir(w http.ResponseWriter, r *http.Request) {
 	var req pathName
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	p, err := s.fs.Mkdir(req.Path, req.Name)
+	p, err := s.Files.Mkdir(req.Path, req.Name)
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, map[string]string{"path": p})
+	WriteJSON(w, map[string]string{"path": p})
 }
 
 func (s *server) newFile(w http.ResponseWriter, r *http.Request) {
 	var req pathName
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	p, err := s.fs.NewFile(req.Path, req.Name)
+	p, err := s.Files.NewFile(req.Path, req.Name)
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, map[string]string{"path": p})
+	WriteJSON(w, map[string]string{"path": p})
 }
 
 // upload streams every multipart part named "files" into ?path=. Taken
@@ -141,7 +141,7 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	paths := []string{}
 	mr, err := r.MultipartReader()
 	if err != nil {
-		writeErr(w, r, badRequest("expected multipart/form-data: %v", err), nil)
+		WriteErr(w, r, app.BadRequest("expected multipart/form-data: %v", err), nil)
 		return
 	}
 	for {
@@ -150,52 +150,52 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if err != nil {
-			writeErr(w, r, err, map[string]any{"paths": paths})
+			WriteErr(w, r, err, map[string]any{"paths": paths})
 			return
 		}
 		if part.FormName() != "files" || part.FileName() == "" {
 			continue
 		}
-		p, err := s.fs.Upload(dir, part.FileName(), part)
+		p, err := s.Files.Upload(dir, part.FileName(), part)
 		if err != nil {
-			writeErr(w, r, err, map[string]any{"paths": paths})
+			WriteErr(w, r, err, map[string]any{"paths": paths})
 			return
 		}
 		paths = append(paths, p)
 	}
 	if len(paths) == 0 {
-		writeErr(w, r, badRequest(`no files in the "files" field`), nil)
+		WriteErr(w, r, app.BadRequest(`no files in the "files" field`), nil)
 		return
 	}
-	writeJSON(w, map[string]any{"paths": paths})
+	WriteJSON(w, map[string]any{"paths": paths})
 }
 
 func (s *server) saveText(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxText))
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	if err := s.fs.SaveText(p, data); err != nil {
-		writeErr(w, r, err, nil)
+	if err := s.Files.SaveText(p, data); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, map[string]string{"path": p})
+	WriteJSON(w, map[string]string{"path": p})
 }
 
 func (s *server) raw(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Query().Get("path")
-	s.serveDumped(w, r, func(host string) (string, error) { return path.Base(p), s.fs.Dump(p, host) })
+	f, name, err := s.Files.Open(r.URL.Query().Get("path"))
+	serveOpened(w, r, f, name, err)
 }
 
 func (s *server) info(w http.ResponseWriter, r *http.Request) {
-	in, err := s.fs.Info(r.URL.Query().Get("path"))
+	in, err := s.Files.Info(r.URL.Query().Get("path"))
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, struct {
+	WriteJSON(w, struct {
 		vfs.Info
 		Mime string `json:"mime"`
 	}{in, mimeOf(in.Name, in.IsDir)})
@@ -206,16 +206,16 @@ func (s *server) rename(w http.ResponseWriter, r *http.Request) {
 		Path    string `json:"path"`
 		NewName string `json:"newName"`
 	}
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	p, err := s.fs.Rename(req.Path, req.NewName)
+	p, err := s.Files.Rename(req.Path, req.NewName)
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, map[string]string{"path": p})
+	WriteJSON(w, map[string]string{"path": p})
 }
 
 type pathsReq struct {
@@ -224,29 +224,29 @@ type pathsReq struct {
 
 func (s *server) trash(w http.ResponseWriter, r *http.Request) {
 	var req pathsReq
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	ids, err := s.fs.Trash(req.Paths)
+	ids, err := s.Files.Trash(req.Paths)
 	if err != nil {
-		writeErr(w, r, err, map[string]any{"ids": ids})
+		WriteErr(w, r, err, map[string]any{"ids": ids})
 		return
 	}
-	writeJSON(w, map[string]any{"ids": ids})
+	WriteJSON(w, map[string]any{"ids": ids})
 }
 
 func (s *server) deletePaths(w http.ResponseWriter, r *http.Request) {
 	var req pathsReq
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	if err := s.fs.Delete(req.Paths); err != nil {
-		writeErr(w, r, err, nil)
+	if err := s.Files.Delete(req.Paths); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, ok)
+	WriteJSON(w, ok)
 }
 
 func (s *server) star(w http.ResponseWriter, r *http.Request) {
@@ -254,118 +254,40 @@ func (s *server) star(w http.ResponseWriter, r *http.Request) {
 		Path    string `json:"path"`
 		Starred bool   `json:"starred"`
 	}
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	if err := s.fs.Star(req.Path, req.Starred); err != nil {
-		writeErr(w, r, err, nil)
+	if err := s.Files.Star(req.Path, req.Starred); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, ok)
+	WriteJSON(w, ok)
 }
 
 // ---------------------------------------------------------------- paste
 
-// apiSource is a paste source as the browser sends it.
-type apiSource struct {
-	Kind   string `json:"kind"` // fs | trash | recovered
-	Path   string `json:"path,omitempty"`
-	ScanID string `json:"scanId,omitempty"`
-	ID     string `json:"id,omitempty"`
-}
-
-type apiDone struct {
-	Source apiSource `json:"source"`
-	Path   string    `json:"path"`
-}
-
-type apiConflict struct {
-	Source apiSource `json:"source"`
-	Name   string    `json:"name"`
-	IsDir  bool      `json:"isDir"`
-}
-
-// paste is the one endpoint behind Ctrl+V, Paste Into Folder, Move to…,
-// Copy to… and every drop. Recovered sources are copied out of their scan
-// first and pasted as host files.
 func (s *server) paste(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Dest       string      `json:"dest"`
-		Op         string      `json:"op"`
-		Sources    []apiSource `json:"sources"`
-		OnConflict vfs.Policy  `json:"onConflict"`
+		Dest       string       `json:"dest"`
+		Op         string       `json:"op"`
+		Sources    []app.Source `json:"sources"`
+		OnConflict vfs.Policy   `json:"onConflict"`
 	}
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
 	if req.Op != "copy" && req.Op != "cut" {
-		writeErr(w, r, badRequest(`op must be "copy" or "cut"`), nil)
+		WriteErr(w, r, app.BadRequest(`op must be "copy" or "cut"`), nil)
 		return
 	}
-	srcs := make([]vfs.Source, len(req.Sources))
-	byHost := map[string]apiSource{}
-	recovered := map[string][]int{} // scanId → indexes into srcs
-	for i, a := range req.Sources {
-		switch a.Kind {
-		case vfs.KindFS:
-			srcs[i] = vfs.Source{Kind: vfs.KindFS, Path: a.Path}
-		case vfs.KindTrash:
-			srcs[i] = vfs.Source{Kind: vfs.KindTrash, ID: a.ID}
-		case "recovered":
-			recovered[a.ScanID] = append(recovered[a.ScanID], i)
-		default:
-			writeErr(w, r, badRequest("unknown source kind %q", a.Kind), nil)
-			return
-		}
-	}
-	for scanID, idx := range recovered {
-		ids := make([]string, len(idx))
-		for j, i := range idx {
-			ids[j] = req.Sources[i].ID
-		}
-		hs, cleanup, err := s.rec.Sources(scanID, ids)
-		defer cleanup()
-		if err != nil {
-			writeErr(w, r, err, nil)
-			return
-		}
-		for j, i := range idx {
-			srcs[i] = hs[j]
-			byHost[hs[j].HostPath] = req.Sources[i]
-		}
-	}
-	back := func(v vfs.Source) apiSource {
-		switch v.Kind {
-		case vfs.KindHost:
-			return byHost[v.HostPath]
-		case vfs.KindTrash:
-			return apiSource{Kind: v.Kind, ID: v.ID}
-		}
-		return apiSource{Kind: v.Kind, Path: v.Path}
-	}
-
-	res, err := s.fs.Paste(req.Dest, req.Op == "cut", srcs, req.OnConflict)
-	out := map[string]any{}
-	done := []apiDone{}
-	for _, d := range res.Done {
-		done = append(done, apiDone{back(d.Source), d.Path})
-	}
-	conflicts := []apiConflict{}
-	for _, c := range res.Conflicts {
-		conflicts = append(conflicts, apiConflict{back(c.Source), c.Name, c.IsDir})
-	}
-	skipped := []apiSource{}
-	for _, k := range res.Skipped {
-		skipped = append(skipped, back(k))
-	}
-	out["done"], out["conflicts"], out["skipped"] = done, conflicts, skipped
+	res, err := s.Files.Paste(req.Dest, req.Op == "cut", req.Sources, req.OnConflict)
 	if err != nil {
-		writeErr(w, r, err, out)
+		WriteErr(w, r, err, map[string]any{"done": res.Done, "conflicts": res.Conflicts, "skipped": res.Skipped})
 		return
 	}
-	writeJSON(w, out)
+	WriteJSON(w, res)
 }
 
 // ---------------------------------------------------------------- trash
@@ -377,18 +299,15 @@ func (s *server) trashList(w http.ResponseWriter, r *http.Request) {
 		Mime string `json:"mime"`
 	}
 	out := []trashItem{}
-	for _, t := range s.fs.TrashList() {
+	for _, t := range s.Trash.List() {
 		out = append(out, trashItem{t, vfs.TypeOf(t.OrigName, t.IsDir), mimeOf(t.OrigName, t.IsDir)})
 	}
-	writeJSON(w, out)
+	WriteJSON(w, out)
 }
 
 func (s *server) trashRaw(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	s.serveDumped(w, r, func(host string) (string, error) {
-		rec, err := s.fs.DumpTrash(id, host)
-		return rec.OrigName, err
-	})
+	f, name, err := s.Trash.Open(r.URL.Query().Get("id"))
+	serveOpened(w, r, f, name, err)
 }
 
 type idsReq struct {
@@ -398,35 +317,35 @@ type idsReq struct {
 
 func (s *server) trashRestore(w http.ResponseWriter, r *http.Request) {
 	var req idsReq
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	paths, err := s.fs.Restore(req.IDs, req.Parents)
+	paths, err := s.Trash.Restore(req.IDs, req.Parents)
 	if err != nil {
-		writeErr(w, r, err, map[string]any{"paths": paths})
+		WriteErr(w, r, err, map[string]any{"paths": paths})
 		return
 	}
-	writeJSON(w, map[string]any{"paths": paths})
+	WriteJSON(w, map[string]any{"paths": paths})
 }
 
 func (s *server) trashDelete(w http.ResponseWriter, r *http.Request) {
 	var req idsReq
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	if err := s.fs.DeleteTrash(req.IDs); err != nil {
-		writeErr(w, r, err, nil)
+	if err := s.Trash.Delete(req.IDs); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, ok)
+	WriteJSON(w, ok)
 }
 
 func (s *server) trashEmpty(w http.ResponseWriter, r *http.Request) {
-	if err := s.fs.EmptyTrash(); err != nil {
-		writeErr(w, r, err, nil)
+	if err := s.Trash.Empty(); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, ok)
+	WriteJSON(w, ok)
 }

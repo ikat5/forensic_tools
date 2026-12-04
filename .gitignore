@@ -2,6 +2,7 @@
 /recover
 /labsetup
 /webapp
+/bin/
 # generated lab (recreate with: make lab)
 /disk/lab.img
 /disk/sample_files/

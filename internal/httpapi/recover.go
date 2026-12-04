@@ -1,4 +1,4 @@
-package main
+package httpapi
 
 import (
 	"fmt"
@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"recovery-lab/internal/app"
 	"recovery-lab/internal/recovery"
 )
 
@@ -15,12 +16,12 @@ import (
 
 func (s *server) recoverTypes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	counts, err := s.rec.TypeCounts(q.Get("deep") == "1", q.Get("showExisting") == "1")
+	counts, err := s.Recover.TypeCounts(q.Get("deep") == "1", q.Get("showExisting") == "1")
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, counts)
+	WriteJSON(w, counts)
 }
 
 // recoverDiskMap draws the disk as ?cells= cells (576 if not given).
@@ -29,16 +30,16 @@ func (s *server) recoverDiskMap(w http.ResponseWriter, r *http.Request) {
 	if q := r.URL.Query().Get("cells"); q != "" {
 		var err error
 		if n, err = strconv.Atoi(q); err != nil {
-			writeErr(w, r, badRequest("cells must be a number"), nil)
+			WriteErr(w, r, app.BadRequest("cells must be a number"), nil)
 			return
 		}
 	}
-	m, err := s.rec.DiskMap(r.Context(), n)
+	m, err := s.Recover.DiskMap(r.Context(), n)
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, m)
+	WriteJSON(w, m)
 }
 
 // recoverScan starts a scan in the background, or returns the finished one of
@@ -49,15 +50,15 @@ func (s *server) recoverScan(w http.ResponseWriter, r *http.Request) {
 		Type string `json:"type"`
 		Deep bool   `json:"deep"`
 	}
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
 	if req.Type != "" && !recovery.ValidType(req.Type) {
-		writeErr(w, r, fmt.Errorf("%w: %q", recovery.ErrUnknownType, req.Type), nil)
+		WriteErr(w, r, fmt.Errorf("%w: %q", recovery.ErrUnknownType, req.Type), nil)
 		return
 	}
-	id, cached := s.rec.Start(req.Deep)
+	id, cached := s.Recover.Start(req.Deep)
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"scanId": id, "cached": cached})
 }
 
@@ -68,9 +69,9 @@ const pingEvery = 15 * time.Second
 // the whole sequence from the start, then live until the scan ends. A browser
 // that reconnects sends Last-Event-ID and gets only the rest.
 func (s *server) recoverEvents(w http.ResponseWriter, r *http.Request) {
-	rec, err := s.rec.Recording(r.PathValue("id"))
+	rec, err := s.Recover.Recording(r.PathValue("id"))
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
 	next := 0
@@ -110,11 +111,11 @@ func (s *server) recoverEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) recoverCancel(w http.ResponseWriter, r *http.Request) {
-	if err := s.rec.Cancel(r.PathValue("id")); err != nil {
-		writeErr(w, r, err, nil)
+	if err := s.Recover.Cancel(r.PathValue("id")); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, ok)
+	WriteJSON(w, ok)
 }
 
 // recoverResults waits for the scan to end, then lists its files of ?type=.
@@ -124,22 +125,17 @@ func (s *server) recoverResults(w http.ResponseWriter, r *http.Request) {
 	if typ == "" {
 		typ = "all"
 	}
-	res, err := s.rec.Results(r.Context(), r.PathValue("id"), typ, q.Get("showExisting") == "1")
+	res, err := s.Recover.Results(r.Context(), r.PathValue("id"), typ, q.Get("showExisting") == "1")
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, res)
+	WriteJSON(w, res)
 }
 
 func (s *server) recoverRaw(w http.ResponseWriter, r *http.Request) {
-	f, it, err := s.rec.Open(r.PathValue("scanId"), r.PathValue("id"))
-	if err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	defer f.Close()
-	serveFile(w, r, it.Name, f, r.URL.Query().Get("download") == "1")
+	f, it, err := s.Recover.Open(r.PathValue("scanId"), r.PathValue("id"))
+	serveOpened(w, r, f, it.Name, err)
 }
 
 // statusReason is the tooltip text for each status emblem.
@@ -150,12 +146,12 @@ var statusReason = map[string]string{
 }
 
 func (s *server) recoverInfo(w http.ResponseWriter, r *http.Request) {
-	it, err := s.rec.Item(r.PathValue("scanId"), r.PathValue("id"))
+	it, err := s.Recover.Item(r.PathValue("scanId"), r.PathValue("id"))
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
-	writeJSON(w, struct {
+	WriteJSON(w, struct {
 		recovery.Item
 		Mime   string `json:"mime"`
 		Reason string `json:"reason"`
@@ -170,17 +166,17 @@ func (s *server) recoverRestore(w http.ResponseWriter, r *http.Request) {
 		IDs    []string `json:"ids"`
 		To     string   `json:"to"`
 	}
-	if err := decode(w, r, &req); err != nil {
-		writeErr(w, r, err, nil)
+	if err := Decode(w, r, &req); err != nil {
+		WriteErr(w, r, err, nil)
 		return
 	}
 	if req.To == "" {
 		req.To = "original"
 	}
-	paths, err := s.rec.Restore(req.ScanID, req.IDs, req.To)
+	paths, err := s.Recover.Restore(req.ScanID, req.IDs, req.To)
 	if err != nil {
-		writeErr(w, r, err, map[string]any{"paths": paths})
+		WriteErr(w, r, err, map[string]any{"paths": paths})
 		return
 	}
-	writeJSON(w, map[string]any{"paths": paths})
+	WriteJSON(w, map[string]any{"paths": paths})
 }

@@ -1,4 +1,4 @@
-package main
+package httpapi
 
 import (
 	"bytes"
@@ -16,49 +16,49 @@ import (
 	"strings"
 	"testing"
 
+	"recovery-lab/internal/app"
 	"recovery-lab/internal/disk"
 	"recovery-lab/internal/recovery"
 	"recovery-lab/internal/vfs"
 )
 
-type app struct {
+type client struct {
 	t   *testing.T
 	srv *httptest.Server
 }
 
 // newApp creates a 32 MB disk the way main does (skeleton + seed folder)
 // and serves it with httptest.
-func newApp(t *testing.T, seed map[string][]byte) *app {
+func newApp(t *testing.T, seed map[string][]byte) *client {
 	t.Helper()
 	if !disk.Available() {
 		t.Skip("debugfs/mke2fs not installed")
 	}
 	tmp := t.TempDir()
-	c := config{image: filepath.Join(tmp, "disk", "web.img"), sizeMB: 32}
+	c := app.Config{Image: filepath.Join(tmp, "disk", "web.img"), State: filepath.Join(tmp, "disk", "state.json"), SizeMB: 32}
 	if seed != nil {
-		c.seed = filepath.Join(tmp, "seed")
-		os.Mkdir(c.seed, 0o755)
+		c.Seed = filepath.Join(tmp, "seed")
+		os.Mkdir(c.Seed, 0o755)
 		for name, data := range seed {
-			os.WriteFile(filepath.Join(c.seed, name), data, 0o644)
+			os.WriteFile(filepath.Join(c.Seed, name), data, 0o644)
 		}
 	}
-	if err := prepareDisk(c); err != nil {
+	if err := app.Prepare(c); err != nil {
 		t.Fatal(err)
 	}
-	f, err := vfs.Open(c.image, statePath(c.image))
+	f, err := app.Open(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := recovery.New(f)
-	t.Cleanup(rec.Close)
+	t.Cleanup(f.Close)
 	// loopback=true, as in production: httptest listens on 127.0.0.1
-	srv := httptest.NewServer(newServer(f, rec, 8<<20, true).handler())
+	srv := httptest.NewServer(New(f, 8<<20, true))
 	t.Cleanup(srv.Close)
-	return &app{t, srv}
+	return &client{t, srv}
 }
 
 // call sends a request and decodes the JSON answer into out (if not nil).
-func (a *app) call(method, path string, body any, out any) int {
+func (a *client) call(method, path string, body any, out any) int {
 	a.t.Helper()
 	var rd io.Reader
 	switch b := body.(type) {
@@ -85,7 +85,7 @@ func (a *app) call(method, path string, body any, out any) int {
 }
 
 // ok calls and fails the test unless the status is 200.
-func (a *app) ok(method, path string, body any, out any) {
+func (a *client) ok(method, path string, body any, out any) {
 	a.t.Helper()
 	var raw json.RawMessage
 	if st := a.call(method, path, body, &raw); st != 200 {
@@ -97,7 +97,7 @@ func (a *app) ok(method, path string, body any, out any) {
 }
 
 // apiErr expects an error response with the given status and code.
-func (a *app) apiErr(method, path string, body any, status int, code string) {
+func (a *client) apiErr(method, path string, body any, status int, code string) {
 	a.t.Helper()
 	var e struct{ Error, Code string }
 	if st := a.call(method, path, body, &e); st != status || e.Code != code || e.Error == "" {
@@ -105,7 +105,7 @@ func (a *app) apiErr(method, path string, body any, status int, code string) {
 	}
 }
 
-func (a *app) upload(dir string, files map[string][]byte) []string {
+func (a *client) upload(dir string, files map[string][]byte) []string {
 	a.t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -127,7 +127,7 @@ func (a *app) upload(dir string, files map[string][]byte) []string {
 	return out.Paths
 }
 
-func (a *app) get(path string, hdr ...string) (*http.Response, []byte) {
+func (a *client) get(path string, hdr ...string) (*http.Response, []byte) {
 	a.t.Helper()
 	req, _ := http.NewRequest("GET", a.srv.URL+path, nil)
 	for i := 0; i+1 < len(hdr); i += 2 {
@@ -164,7 +164,7 @@ type entry struct {
 
 // TestEndToEnd follows the section 14 curl script, then the paste sources.
 // scan starts a scan and returns its results for typ.
-func (a *app) scan(typ string) recovery.Result {
+func (a *client) scan(typ string) recovery.Result {
 	a.t.Helper()
 	var started struct{ ScanID string }
 	if st := a.call("POST", "/api/recover/scan", map[string]string{"type": typ}, &started); st != http.StatusAccepted {
@@ -274,12 +274,12 @@ func TestEndToEnd(t *testing.T) {
 	}
 	var pr struct {
 		Done []struct {
-			Source apiSource
+			Source app.Source
 			Path   string
 		}
 		Conflicts []any
 	}
-	a.ok("POST", "/api/fs/paste", map[string]any{"dest": "/Desktop", "op": "copy", "sources": []apiSource{
+	a.ok("POST", "/api/fs/paste", map[string]any{"dest": "/Desktop", "op": "copy", "sources": []app.Source{
 		{Kind: "recovered", ScanID: scan.ScanID, ID: scan.Items[0].ID}, {Kind: "trash", ID: trashed.IDs[0]}}}, &pr)
 	if len(pr.Done) != 2 || pr.Done[0].Path != "/Desktop/report.pdf" || pr.Done[0].Source.Kind != "recovered" ||
 		pr.Done[1].Path != "/Desktop/song.mp3" || pr.Done[1].Source.ID != trashed.IDs[0] {
@@ -439,49 +439,8 @@ func TestSecurity(t *testing.T) {
 	}
 }
 
-func TestPrepareDisk(t *testing.T) {
-	if !disk.Available() {
-		t.Skip("debugfs/mke2fs not installed")
-	}
-	if err := prepareDisk(config{image: filepath.Join(t.TempDir(), "lab.img"), sizeMB: 16}); err == nil {
-		t.Fatal("lab.img must be refused")
-	}
-	tmp := t.TempDir()
-	c := config{image: filepath.Join(tmp, "web.img"), sizeMB: 16}
-	if err := prepareDisk(c); err != nil {
-		t.Fatal(err)
-	}
-	uuid1, _ := disk.UUID(c.image)
-	if err := prepareDisk(c); err != nil { // existing image: kept
-		t.Fatal(err)
-	}
-	if u, _ := disk.UUID(c.image); u != uuid1 {
-		t.Fatal("an existing image must not be recreated")
-	}
-	os.WriteFile(statePath(c.image), []byte("{}"), 0o644)
-	c.reset = true
-	if err := prepareDisk(c); err != nil {
-		t.Fatal(err)
-	}
-	if u, _ := disk.UUID(c.image); u == uuid1 {
-		t.Fatal("--reset must create a fresh image")
-	}
-	if _, err := os.Stat(statePath(c.image)); !os.IsNotExist(err) {
-		t.Fatal("--reset must delete the state file")
-	}
-	if statePath("disk/web.img") != "disk/web-state.json" {
-		t.Fatal(statePath("disk/web.img"))
-	}
-	for name, want := range map[string]string{"a.jpg": "Pictures", "b.mp3": "Music", "c.mp4": "Videos",
-		"d.pdf": "Documents", "e.xlsx": "Documents", "f.tar.gz": "Downloads", "g.go": "Downloads"} {
-		if got := seedFolder(name); got != want {
-			t.Errorf("seedFolder(%s) = %s, want %s", name, got, want)
-		}
-	}
-}
-
 // sse reads an event stream to its end and returns "event data" lines.
-func (a *app) sse(id, lastEventID string) []string {
+func (a *client) sse(id, lastEventID string) []string {
 	a.t.Helper()
 	req, _ := http.NewRequest("GET", a.srv.URL+"/api/recover/scan/"+id+"/events", nil)
 	if lastEventID != "" {

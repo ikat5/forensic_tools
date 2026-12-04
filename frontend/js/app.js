@@ -15,6 +15,8 @@ import { dialogOpen, showAbout } from './ui/dialogs.js';
 import { showOps } from './ui/progress.js';
 import { toastError } from './ui/toast.js';
 import { $, isTyping } from './util.js';
+import { isDesktop } from './desktop.js';
+import { setupWindow, diskReady } from './ui/window.js';
 import { setupThumbFallback } from './ui/icons.js';
 import { dropdownOpen, closeDropdown } from './ui/dropdown.js';
 import * as trashView from './views/trash.js';
@@ -147,7 +149,8 @@ $('#view-opts').addEventListener('click', (e) => viewOptions(e.currentTarget));
 $('#search-btn').addEventListener('click', () => startSearch(currentDir() || '/'));
 $('#side-search').addEventListener('click', () => startSearch('/'));
 $('#ops-btn').addEventListener('click', showOps);
-$('#fullscreen').addEventListener('click', () => {
+if (isDesktop) setupWindow();
+else $('#wm-max').addEventListener('click', () => { // in a browser the buttons are decoration, except this one
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen?.().catch(() => {});
 });
@@ -235,5 +238,6 @@ setupDnd();
 setupPasteEvent();
 setupThumbFallback();
 setView(state.view, false);
+if (isDesktop) await diskReady();
 setupRouter();
 view.focus({ preventScroll: true });

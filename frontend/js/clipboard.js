@@ -6,7 +6,8 @@ import { basename, dirname, quoted, plural, isTyping } from './util.js';
 import { choose, dialogOpen } from './ui/dialogs.js';
 import { startOp } from './ui/progress.js';
 import { toast, toastError } from './ui/toast.js';
-import { uploadFiles, pastedImageName, filesFrom } from './ui/upload.js';
+import { uploadFiles, pastedImageName, filesFrom, pasteFiles } from './ui/upload.js';
+import { isDesktop } from './desktop.js';
 
 const KEY = 'files.clipboard';
 let clip = load(); // { op: 'copy'|'cut', sources, names, keys }
@@ -157,6 +158,11 @@ export function setupPasteEvent() {
     if (isTyping(e.target) || dialogOpen()) return;
     const dir = currentDir();
     if (!dir) return;
+    if (isDesktop) {
+      e.preventDefault();
+      pasteFiles(dir).then((found) => { if (!found && hasClipboard()) pasteClipboard(pasteTarget()); });
+      return;
+    }
     const files = e.clipboardData ? filesFrom(e.clipboardData) : [];
     if (files.length) {
       e.preventDefault();

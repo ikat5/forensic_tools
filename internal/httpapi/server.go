@@ -1,11 +1,10 @@
-package main
+// Package httpapi serves the JSON API and the user interface over
+// http.Handler: inside the desktop window (no port) and from the developer web server.
+package httpapi
 
 import (
-	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -14,44 +13,35 @@ import (
 	"path"
 	"strings"
 
+	"recovery-lab/frontend"
+	"recovery-lab/internal/app"
 	"recovery-lab/internal/recovery"
 	"recovery-lab/internal/vfs"
 )
 
-//go:embed web
-var webFiles embed.FS
-
 type server struct {
-	fs        *vfs.FS
-	rec       *recovery.Recovery
+	*app.App
 	maxUpload int64 // bytes per upload request
-	loopback  bool  // listening on loopback only: also reject foreign Host headers
 }
 
-func newServer(f *vfs.FS, rec *recovery.Recovery, maxUpload int64, loopback bool) *server {
-	return &server{fs: f, rec: rec, maxUpload: maxUpload, loopback: loopback}
-}
-
-// handler returns the whole app: the API, the embedded frontend, and the
-// request guard around both.
-func (s *server) handler() http.Handler {
+// New returns the whole app: the API, the embedded frontend, and the request
+// guard around both. maxUpload is in bytes per request. loopback is for a
+// server that listens on loopback only.
+func New(a *app.App, maxUpload int64, loopback bool) http.Handler {
+	s := &server{a, maxUpload}
 	mux := http.NewServeMux()
 	s.routes(mux)
-	web, err := fs.Sub(webFiles, "web")
-	if err != nil {
-		panic(err) // the embed path is fixed at build time
-	}
-	mux.Handle("GET /", http.FileServerFS(web))
-	return s.guard(mux)
+	mux.Handle("GET /", http.FileServerFS(frontend.FS))
+	return Guard(mux, loopback)
 }
 
-// guard sends nosniff everywhere and blocks requests a web page on another
+// Guard sends nosniff everywhere and blocks requests a web page on another
 // site could make: a write with a foreign Origin (CSRF against localhost),
-// or any request whose Host is not loopback (DNS rebinding).
-func (s *server) guard(next http.Handler) http.Handler {
+// or, with loopback, any request whose Host is not loopback (DNS rebinding).
+func Guard(next http.Handler, loopback bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if s.loopback && !loopbackHost(r.Host) {
+		if loopback && !loopbackHost(r.Host) {
 			writeJSONStatus(w, http.StatusForbidden, apiError{"this server only answers on localhost", "forbidden"})
 			return
 		}
@@ -87,13 +77,6 @@ type apiError struct {
 	Code  string `json:"code"`
 }
 
-// errBadRequest marks malformed requests (bad JSON, missing fields).
-var errBadRequest = errors.New("bad request")
-
-func badRequest(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", errBadRequest, fmt.Sprintf(format, a...))
-}
-
 // errorCode maps an error to its HTTP status and API code.
 func errorCode(err error) (int, string) {
 	var tooBig *http.MaxBytesError
@@ -124,7 +107,7 @@ func errorCode(err error) (int, string) {
 		return http.StatusBadRequest, "is_a_folder"
 	case errors.As(err, &tooBig):
 		return http.StatusRequestEntityTooLarge, "too_large"
-	case errors.Is(err, vfs.ErrInvalidArg), errors.Is(err, recovery.ErrUnknownType), errors.Is(err, errBadRequest):
+	case errors.Is(err, vfs.ErrInvalidArg), errors.Is(err, recovery.ErrUnknownType), errors.Is(err, app.ErrBadRequest):
 		return http.StatusBadRequest, "invalid"
 	}
 	return http.StatusInternalServerError, "internal"
@@ -136,11 +119,12 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func writeJSON(w http.ResponseWriter, v any) { writeJSONStatus(w, http.StatusOK, v) }
+// WriteJSON sends v with status 200.
+func WriteJSON(w http.ResponseWriter, v any) { writeJSONStatus(w, http.StatusOK, v) }
 
-// writeErr sends {error, code} (plus extra fields, e.g. what a partial
+// WriteErr sends {error, code} (plus extra fields, e.g. what a partial
 // paste did) with the matching status.
-func writeErr(w http.ResponseWriter, r *http.Request, err error, extra map[string]any) {
+func WriteErr(w http.ResponseWriter, r *http.Request, err error, extra map[string]any) {
 	status, code := errorCode(err)
 	if status == http.StatusInternalServerError {
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
@@ -152,16 +136,16 @@ func writeErr(w http.ResponseWriter, r *http.Request, err error, extra map[strin
 	writeJSONStatus(w, status, body)
 }
 
-// decode reads a JSON body of at most 1 MB. Any Content-Type is accepted
-// (curl -d sends form encoding); the Origin check in guard covers CSRF.
-func decode(w http.ResponseWriter, r *http.Request, v any) error {
+// Decode reads a JSON body of at most 1 MB. Any Content-Type is accepted
+// (curl -d sends form encoding); the Origin check in Guard covers CSRF.
+func Decode(w http.ResponseWriter, r *http.Request, v any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			return err
 		}
-		return badRequest("body is not valid JSON: %v", err)
+		return app.BadRequest("body is not valid JSON: %v", err)
 	}
 	return nil
 }
@@ -212,7 +196,7 @@ func mimeOf(name string, isDir bool) string {
 func serveFile(w http.ResponseWriter, r *http.Request, name string, f *os.File, download bool) {
 	st, err := f.Stat()
 	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
 	h := w.Header()
@@ -231,26 +215,10 @@ func serveFile(w http.ResponseWriter, r *http.Request, name string, f *os.File, 
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }
 
-// serveDumped copies an image file to a temp file with dump (which returns
-// the file name to serve it under), then serves it.
-// shortcut: every request (each video Range request too) dumps the whole file again;
-// cache dumps by inode + generation if large media gets slow.
-func (s *server) serveDumped(w http.ResponseWriter, r *http.Request, dump func(host string) (name string, err error)) {
-	tmp, err := os.CreateTemp("", "recovery-lab-raw-*")
+// serveOpened serves a file that a service opened (or the error it gave).
+func serveOpened(w http.ResponseWriter, r *http.Request, f *os.File, name string, err error) {
 	if err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	tmp.Close()
-	defer os.Remove(tmp.Name())
-	name, err := dump(tmp.Name())
-	if err != nil {
-		writeErr(w, r, err, nil)
-		return
-	}
-	f, err := os.Open(tmp.Name())
-	if err != nil {
-		writeErr(w, r, err, nil)
+		WriteErr(w, r, err, nil)
 		return
 	}
 	defer f.Close()

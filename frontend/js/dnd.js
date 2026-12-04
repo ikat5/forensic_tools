@@ -11,13 +11,15 @@ import { iconHTML } from './ui/icons.js';
 import { showMenu } from './ui/contextmenu.js';
 import { uploadFiles, filesFrom } from './ui/upload.js';
 import { dirname, isUnder } from './util.js';
+import { isDesktop, startup } from './desktop.js';
 
 export const DRAG_TYPE = 'application/x-recovery-lab-items';
 const SPRING_MS = 800;
 const EDGE = 40;
 
-let drag = null;          // the internal drag: { entries, sources, kind, folders }
+let drag = null;          // the internal drag: { entries, sources, kind, folders, alt, asked }
 let target = null;        // highlighted drop target element
+let entered = null;       // the element the pointer entered last
 let spring = { el: null, timer: 0 };
 
 const badge = () => document.getElementById('drag-badge');
@@ -31,8 +33,23 @@ function targetOf(node) {
   return { el, dest: kind === 'trash' ? null : el.dataset.drop, kind };
 }
 
+/**
+ * The keys held during the internal drag: { alt, copy }. WebKitGTK does not report them.
+ * Alt counts if it was held when the drag began. Ctrl shows as effectAllowed 'copy', but on
+ * Wayland 'copy' can also be the system repeating an earlier answer of this page. So every
+ * new target first answers "move" (copy: false), and 'copy' counts once another value came in between.
+ */
+function keysOf(e, t) {
+  if (!isDesktop) return { alt: e.altKey, copy: e.ctrlKey && !e.shiftKey };
+  const onlyCopy = e.dataTransfer.effectAllowed === 'copy';
+  if (e.type === 'dragenter' && (t?.el ?? null) !== target) drag.asked = false;
+  if (!onlyCopy) drag.asked = true;
+  return { alt: drag.alt, copy: onlyCopy && (drag.asked || !startup.wayland) };
+}
+
 /** What a drop of the internal drag on t would do, or null if it is not allowed. */
 function decide(e, t) {
+  const keys = keysOf(e, t);
   if (!t) return null;
   if (t.kind === 'trash') return drag.kind === 'fs' ? 'trash' : null;
   const dest = t.dest;
@@ -40,8 +57,8 @@ function decide(e, t) {
   if (drag.kind === 'trash') return 'restore';   // restore into the drop folder
   if (drag.folders.some((f) => isUnder(dest, f))) return null;               // into itself
   if (drag.entries.every((x) => dirname(x.path) === dest)) return null;      // same folder: no-op
-  if (e.altKey) return 'ask';
-  if (e.ctrlKey && !e.shiftKey) return 'copy';
+  if (keys.alt) return 'ask';
+  if (keys.copy) return 'copy';
   return 'move';
 }
 
@@ -102,6 +119,7 @@ function onDragStart(e) {
     sources: entries.map((x) => x.src),
     kind: en.src.kind,
     folders: entries.filter((x) => x.isDir && x.src.kind === 'fs').map((x) => x.path),
+    alt: e.altKey, asked: false,
   };
   const dt = e.dataTransfer;
   dt.effectAllowed = 'copyMove';
@@ -120,6 +138,7 @@ function onDragStart(e) {
 }
 
 function onDragOver(e) {
+  if (e.type === 'dragenter') entered = e.target;
   autoScroll(e);
   const t = targetOf(e.target);
   const external = !drag && [...e.dataTransfer.types].includes('Files');
@@ -135,7 +154,8 @@ function onDragOver(e) {
 }
 
 function onDragLeave(e) {
-  if (!e.relatedTarget) { highlight(null); badge().hidden = true; armSpring(null); } // left the window
+  // left the window: no other element was entered. (WebKit never fills in relatedTarget here.)
+  if (e.target === entered) { highlight(null); badge().hidden = true; armSpring(null); }
 }
 
 async function onDrop(e) {
@@ -169,6 +189,8 @@ async function onDrop(e) {
 /** Installs the document-level drag and drop handlers. */
 export function setupDnd() {
   document.addEventListener('dragstart', onDragStart);
+  // WebKitGTK sends dragover only when the mouse moves again, so entering a target must already accept the drop
+  document.addEventListener('dragenter', onDragOver);
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('dragleave', onDragLeave);
   document.addEventListener('drop', onDrop);

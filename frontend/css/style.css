@@ -22,7 +22,7 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { background: var(--window); color: var(--text); font: 14px/1.3 var(--font); overflow: hidden; user-select: none; }
+body { background: var(--window); color: var(--text); font: 14px/1.3 var(--font); overflow: hidden; -webkit-user-select: none; user-select: none; }
 button { font: inherit; color: inherit; border: 0; background: transparent; cursor: default; }
 input, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -73,6 +73,12 @@ input, textarea { font: inherit; color: inherit; }
 .wm button { width: 24px; height: 24px; border-radius: 12px; background: var(--btn); display: flex; align-items: center; justify-content: center; }
 .wm button:hover { background: #ffffff2a; }
 
+/* In the desktop app these bars are the title bar: they move the window, what is on them does not. */
+.headerbar, .side-head, .viewer-bar { --wails-draggable: drag; }
+.pathbar, :is(.headerbar, .side-head, .viewer-bar) :is(button, a) { --wails-draggable: no-drag; }
+progress { width: 100%; accent-color: var(--accent); }
+.dlg p { overflow-wrap: anywhere; }
+
 /* ------------------------------------------------------------ path bar */
 .pathbar { flex: 1 1 280px; min-width: 0; height: 34px; margin: 0 8px; border-radius: 8px; background: var(--pathbar);
   display: flex; align-items: center; gap: 2px; padding: 0 4px 0 6px; overflow: hidden; }
@@ -82,7 +88,7 @@ input, textarea { font: inherit; color: inherit; }
 .crumb.current { color: var(--text); font-weight: 700; }
 .crumb-sep { color: #ffffff66; flex: none; padding: 0 2px; }
 .pathbar .more-btn { margin-left: auto; width: 28px; height: 28px; }
-.path-input { flex: 1; height: 28px; border: 0; background: transparent; outline: none; padding: 0 6px; user-select: text; }
+.path-input { flex: 1; height: 28px; border: 0; background: transparent; outline: none; padding: 0 6px; -webkit-user-select: text; user-select: text; }
 .pathbar.editing { box-shadow: inset 0 0 0 2px var(--accent); }
 
 /* ------------------------------------------------------------ info bar (Trash / Recover) */
@@ -213,7 +219,7 @@ a.btn { display: inline-flex; align-items: center; color: var(--text); text-deco
 .dlg label.check { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: #ffffffb3; }
 .name-dlg { width: 320px; padding: 14px; text-align: left; }
 .name-dlg label { font-weight: 700; }
-.name-dlg input { height: 36px; border-radius: 8px; border: 2px solid var(--accent); background: var(--window); padding: 0 10px; outline: none; user-select: text; }
+.name-dlg input { height: 36px; border-radius: 8px; border: 2px solid var(--accent); background: var(--window); padding: 0 10px; outline: none; -webkit-user-select: text; user-select: text; }
 .name-dlg .err { color: var(--danger-text); font-size: 13px; }
 .props { width: 460px; }
 .props .head { display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -224,7 +230,7 @@ a.btn { display: inline-flex; align-items: center; color: var(--text); text-deco
 .props .head .icon .emblem { left: 32px; top: 44px; width: 32px; height: 32px; }
 .props dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; margin: 8px 0 0; font-size: 13px; }
 .props dt { color: var(--dim); text-align: right; }
-.props dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+.props dd { margin: 0; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .props .hash { font-family: ui-monospace, monospace; font-size: 12px; }
 .props .copy-btn { margin-left: 6px; width: 24px; height: 24px; vertical-align: middle; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; }
 .props .copy-btn:hover { background: var(--hover); }
@@ -281,7 +287,7 @@ a.btn { display: inline-flex; align-items: center; color: var(--text); text-deco
 .empty span { max-width: 360px; text-align: center; line-height: 1.4; }
 .pathbar.searching { box-shadow: inset 0 0 0 2px var(--accent); padding-left: 10px; gap: 6px; }
 .pathbar.searching .ic-search { width: 14px; height: 14px; color: var(--dim); flex: none; }
-.search-input { flex: 1; min-width: 0; height: 28px; border: 0; background: transparent; outline: none; user-select: text; }
+.search-input { flex: 1; min-width: 0; height: 28px; border: 0; background: transparent; outline: none; -webkit-user-select: text; user-select: text; }
 .search-input::-webkit-search-cancel-button { filter: invert(1); }
 .locations { padding: 18px 24px; max-width: 900px; }
 .locations h4 { margin: 0 0 8px; font-size: 13px; font-weight: 700; color: var(--dim); }
@@ -316,7 +322,7 @@ dialog.viewer-dlg::backdrop { background: #000c; }
 .viewer-msg { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--dim); text-align: center; padding: 16px; }
 .viewer-msg strong { color: var(--text); font-size: 16px; }
 .editor { width: 100%; height: 100%; resize: none; border: 0; outline: none; padding: 16px 20px; background: #1b1b1e; color: var(--text);
-  font: 13.5px/1.55 "Ubuntu Mono", "DejaVu Sans Mono", ui-monospace, monospace; tab-size: 4; user-select: text; white-space: pre; }
+  font: 13.5px/1.55 "Ubuntu Mono", "DejaVu Sans Mono", ui-monospace, monospace; tab-size: 4; -webkit-user-select: text; user-select: text; white-space: pre; }
 
 @media (max-width: 720px) {
   .sidebar { flex-basis: 64px; }

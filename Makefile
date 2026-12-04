@@ -5,7 +5,13 @@
 # and scoping keeps the Go toolchain from trying to compile that sample as part
 # of this module.
 
-.PHONY: all build lab recover-photos recover-pdf recover-all clean vet test fmt web serve
+.PHONY: all build lab recover-photos recover-pdf recover-all clean vet test fmt web serve app
+
+# cmd/files-recovery needs the GTK and WebKit development packages (see the
+# README). Without them, vet and test leave it out.
+PKGS := ./cmd/recover ./cmd/labsetup ./cmd/webapp ./internal/... ./frontend/... \
+	$(shell pkg-config --exists gtk4 webkitgtk-6.0 2>/dev/null && echo ./cmd/files-recovery)
+VERSION := 1.0.0
 
 all: build
 
@@ -14,13 +20,17 @@ build:
 	go build -o labsetup ./cmd/labsetup
 
 vet:
-	go vet ./cmd/... ./internal/...
+	go vet $(PKGS)
 
 test:
-	go test -race ./cmd/... ./internal/...
+	go test -race $(PKGS)
 
-# The Files web app (MASTER_PROMPT section 14). The web files are embedded,
-# so rebuild after changing anything in cmd/webapp/web/.
+# The desktop app. "production" leaves out the developer tools of the window.
+app:
+	go build -tags production -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/files-recovery ./cmd/files-recovery
+
+# The developer web server for the same user interface (MASTER_PROMPT section 14). The web files are embedded,
+# so rebuild after changing anything in frontend/.
 web:
 	go build -o webapp ./cmd/webapp
 
@@ -29,7 +39,7 @@ serve: web
 	./webapp
 
 fmt:
-	gofmt -w cmd internal
+	gofmt -w cmd internal frontend
 
 # Build the 100 MB virtual disk, fill it, and delete a subset.
 lab:
@@ -46,5 +56,5 @@ recover-all: build
 	./recover --image disk/lab.img --want everything --out recovered --json recovered/evidence.json
 
 clean:
-	rm -f recover labsetup webapp
+	rm -f recover labsetup webapp bin/files-recovery
 	rm -rf recovered disk/lab.img disk/sample_files

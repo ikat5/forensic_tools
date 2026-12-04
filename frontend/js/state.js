@@ -1,8 +1,9 @@
 // App state, a tiny event bus, per-viewer preferences and the undo stack.
 import { toast, toastError } from './ui/toast.js';
+import { startup, saveSetting } from './desktop.js';
 
-/** Per-viewer conveniences only; every access may throw (private mode, blocked storage). */
-export const store = {
+/** Per-viewer conveniences only. In a browser every access may throw (private mode, blocked storage). */
+export const store = startup ? { get: (k) => startup.ui[k] ?? null, set: saveSetting } : {
   get(k) { try { return JSON.parse(localStorage.getItem('files.' + k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem('files.' + k, JSON.stringify(v)); } catch { /* not saved */ } },
 };
