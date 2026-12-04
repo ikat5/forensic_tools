@@ -3,7 +3,8 @@ package main
 // What Wails v3.1.0 does not offer, straight from GTK.
 
 /*
-#cgo pkg-config: gtk4
+#cgo !gtk3 pkg-config: gtk4
+#cgo gtk3 pkg-config: gtk+-3.0
 #include <stdlib.h>
 #include "gtk.h"
 */

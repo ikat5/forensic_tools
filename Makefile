@@ -29,12 +29,16 @@ test:
 app:
 	go build -tags production -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/files-recovery ./cmd/files-recovery
 
-# The Debian package, made by the packager of Wails at the version in go.mod.
+# The Debian package, for Ubuntu 22.04 and newer and what is based on it. It uses GTK 3 and WebKitGTK 4.1, not GTK 4 like
+# "make app": see docs/NOTES.md, section 17. Build it on Ubuntu 22.04: a newer system makes a program that 22.04 cannot start.
+# Made by the packager of Wails at the version in go.mod.
 # files-recovery.png is files-recovery.svg at 256 px: render it again if the drawing changes.
 GOARCH := $(shell go env GOARCH)
 DEB := bin/files-recovery_$(VERSION)_$(GOARCH).deb
-deb: app
-	VERSION=$(VERSION) GOARCH=$(GOARCH) go run github.com/wailsapp/wails/v3/cmd/wails3@$(shell go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3) \
+deb:
+	go build -tags production,gtk3 -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/deb/files-recovery ./cmd/files-recovery
+	@! objdump -T bin/deb/files-recovery | grep -E 'GLIBC_2\.(3[6-9]|[4-9][0-9])' || { echo "This needs a newer libc than Ubuntu 22.04 has. Build it on 22.04."; exit 1; }
+	VERSION=$(VERSION) GOARCH=$(GOARCH) go run -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@$(shell go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3) \
 		tool package -format deb -name files-recovery -config build/linux/nfpm.yaml -out bin
 	mv bin/files-recovery.deb $(DEB)
 	@echo "Install it with: sudo apt install ./$(DEB)"

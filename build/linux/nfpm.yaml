@@ -14,7 +14,7 @@ description: |
   The virtual disk is created on the first start, in
   ~/.local/share/files-recovery (512 MB). Removing the package keeps it.
 contents:
-  - src: bin/files-recovery
+  - src: bin/deb/files-recovery
     dst: /usr/bin/files-recovery
     file_info: { mode: 0755 }
   - src: build/linux/files-recovery.desktop
@@ -26,16 +26,19 @@ contents:
   - src: build/linux/files-recovery.svg
     dst: /usr/share/icons/hicolor/scalable/apps/files-recovery.svg
     file_info: { mode: 0644 }
-depends: # of the Ubuntu 24.04 packages and newer ones
-  - libc6 (>= 2.38)
-  - libgtk-4-1
-  - libwebkitgtk-6.0-4
-  - libjavascriptcoregtk-6.0-1
+depends: # the names of Ubuntu 24.04 and newer, then those of 22.04
+  - libc6 (>= 2.35)
+  - libgtk-3-0t64 | libgtk-3-0
+  - libwebkit2gtk-4.1-0
+  - libjavascriptcoregtk-4.1-0
   - libsoup-3.0-0
   - libglib2.0-0t64 | libglib2.0-0
+  - libgdk-pixbuf-2.0-0
   - libx11-6
   - hicolor-icon-theme
   - e2fsprogs # debugfs and mke2fs: the virtual disk
   - xdg-utils # Open With Default App
+recommends: # video in the viewer
+  - gstreamer1.0-libav
 scripts:
   postremove: build/linux/postremove.sh

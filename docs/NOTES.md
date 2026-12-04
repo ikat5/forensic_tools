@@ -399,7 +399,7 @@ What does not work in WebKitGTK 2.52 and what the app does instead (checked on m
 
 - **`make deb`** runs `wails3 tool package` (nfpm inside) with `go run` at the version in `go.mod`, so nothing has to be
   installed and `go.mod` does not change. The configuration is `build/linux/nfpm.yaml`.
-- **Dependencies** are the libraries that the program is linked to, with the names of Ubuntu 24.04 and newer, and the programs
+- **Dependencies** (changed in section 17) are the libraries that the program is linked to, and the programs
   it starts: `debugfs` and `mke2fs` (e2fsprogs) and `xdg-open` (xdg-utils).
 - **`StartupWMClass`** is the Wayland app id. On X11 the class is `files-recovery`, the name of the `.desktop` file.
 - **Removing** never touches home folders. `postremove.sh` prints where the virtual disk stays.
@@ -407,3 +407,21 @@ What does not work in WebKitGTK 2.52 and what the app does instead (checked on m
   is missing too.
 - **No AppImage.** Wails can make one, but it downloads `linuxdeploy` from a moving "continuous" release and runs it, which
   goes against pinning versions. The result would still need `e2fsprogs` from the system.
+
+## 17. One package for Ubuntu 22.04 and newer, and Linux Mint
+
+The package of section 16 was built with GTK 4 and WebKitGTK 6.0. It could not be used everywhere:
+
+| System | Problem |
+|---|---|
+| Ubuntu 22.04, Mint 21 | GTK 4.6 has no `gtk_file_dialog_*`, `gtk_css_provider_load_from_string` and `gdk_monitor_get_scale`, which Wails calls. glibc is 2.35, the program needed 2.38. |
+| Ubuntu 24.04, Mint 22 | WebKitGTK 6.0 always starts its sandbox. 24.04 allows that only to programs with an AppArmor profile (`kernel.apparmor_restrict_unprivileged_userns`). Without one the program ends with "Failed to fully launch dbus-proxy". |
+
+- **The package now uses GTK 3 and WebKitGTK 4.1** (`-tags gtk3` of Wails). Both exist from 22.04 to 26.04 and need no AppArmor
+  profile. `make app` still uses GTK 4.
+- **What that costs:** WebKitGTK 4.1 does not put the page into a sandbox unless the program asks, and Wails does not. User files
+  are still kept from running by the CSP and by the viewer, which shows HTML and SVG as text.
+- **Own code:** only the clipboard differs, `gtk3.c` next to `gtk.c`.
+- **Build on 22.04.** On a newer system the C library replaces `strtol` with a version that 22.04 does not have. `make deb`
+  checks this and stops.
+- **App id:** with GTK 3 it is `files-recovery` on Wayland too, the name of the `.desktop` file.

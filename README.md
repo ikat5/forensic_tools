@@ -19,7 +19,8 @@ recovery, nothing touches your actual disks.
 It also has **Files Recovery**, a desktop app that looks and works like Ubuntu's
 file manager on its own ext4 virtual disk, with a Trash and a **Recover** page
 built on the same engine: delete a file, then watch it come back
-(see [Files Recovery — the desktop app](#files-recovery--the-desktop-app)).
+(see [Files Recovery — the desktop app](#files-recovery--the-desktop-app), with the
+[installer](#install) for Ubuntu and Linux Mint).
 The same user interface also runs in a browser, for development
 (see [Files — the web app](#files--the-web-app)).
 
@@ -55,19 +56,28 @@ sha256sum disk/sample_files/vacation.jpg recovered/image/vacation.jpg
 
 ## Files Recovery — the desktop app
 
-For **Ubuntu 24.04 or newer** (GNOME, Wayland or X11). It has its own window,
-opens no port and uses no network.
+For **Ubuntu 22.04 or newer**, and what is based on it: Linux Mint 21 and newer,
+Kubuntu, Xubuntu and so on (64-bit Intel or AMD). It has its own window, opens no
+port and uses no network.
 
 ### Install
 
-```bash
-sudo apt install ./bin/files-recovery_1.0.0_amd64.deb
-```
+1. Download the installer:
+   **[files-recovery_1.0.0_amd64.deb](https://github.com/ikat5/forensic_tools/releases/download/v1.0.0/files-recovery_1.0.0_amd64.deb)**
+   (4.5 MB, all versions are under [Releases](https://github.com/ikat5/forensic_tools/releases)).
+2. Open a terminal in the folder with the file and install it:
 
-Then start **Files Recovery** from the app grid, or `files-recovery` in a
-terminal. `apt` also installs what the app needs: `libgtk-4-1`,
-`libwebkitgtk-6.0-4`, `libjavascriptcoregtk-6.0-1`, `libsoup-3.0-0`,
-`libglib2.0-0t64`, `libx11-6`, `hicolor-icon-theme`, `e2fsprogs` and `xdg-utils`.
+   ```bash
+   cd ~/Downloads
+   sudo apt update
+   sudo apt install ./files-recovery_1.0.0_amd64.deb
+   ```
+
+3. Open the app menu, type **Files Recovery** and click it. In a terminal:
+   `files-recovery`.
+
+You need an internet connection for step 2: `apt` also installs what the app needs: GTK 3, WebKitGTK 4.1,
+`e2fsprogs`, `xdg-utils` and the video codecs of `gstreamer1.0-libav`.
 
 ### Build it
 
@@ -76,8 +86,16 @@ You need Go 1.26+ ([go.dev/dl](https://go.dev/dl/) or `sudo snap install go --cl
 ```bash
 sudo apt install build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev e2fsprogs
 make app        # bin/files-recovery, runs without installing
-make deb        # bin/files-recovery_1.0.0_amd64.deb
 make launcher   # optional: adds bin/files-recovery to your own app grid, without the package
+```
+
+The package is built **on Ubuntu 22.04**, so that it starts there and on
+everything newer. It uses GTK 3, because the GTK 4 build of `make app` does not
+run on 22.04 and not reliably on 24.04 ([why](docs/NOTES.md)).
+
+```bash
+sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev e2fsprogs
+make deb        # bin/files-recovery_1.0.0_amd64.deb
 ```
 
 The first `make deb` downloads the packager of Wails. The entry of

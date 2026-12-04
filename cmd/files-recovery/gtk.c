@@ -1,3 +1,5 @@
+//go:build !gtk3
+
 #include "gtk.h"
 #include "_cgo_export.h"
 

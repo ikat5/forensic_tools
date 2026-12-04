@@ -85,6 +85,27 @@ every Recover type, the live scan with its notification, Reset Virtual Disk and 
 | Start through the installed `.desktop` file with a new home folder | pass: icon found at 24, 48 and 256 px, welcome dialog, disk created |
 | In the packaged program: upload with the native dialog, delete, Recover Images, quit | pass, "Identical"; no open port, temp folder gone |
 | The other points of the checklist | not repeated with the package: it has the same code as the builds tested in D1 to D3 |
-| Ubuntu 24.04 | the program needs no function that the GTK, WebKitGTK, GLib and libsoup of the 24.04 release do not have, and glibc 2.38 (24.04 has 2.39). It was not started there. |
+| Ubuntu 24.04 | **fails**: the program ends at the start if the sandbox of WebKitGTK 6.0 is not allowed. See the next section. |
 | `sudo apt install` and `sudo apt remove`, entry in the GNOME app grid | **not done**: they need the administrator password |
 | AppImage | **not made**: see NOTES.md, section 16 |
+
+## One package for Ubuntu 22.04 and newer
+
+`make deb` now builds with GTK 3 (NOTES.md, section 17). Tested with the official packages of Ubuntu 22.04 and 24.04, unpacked
+into two folders and used as the root of a container, on Xvfb with openbox:
+
+| Check | 22.04 | 24.04 |
+|---|---|---|
+| Start, welcome dialog, disk created | pass | pass |
+| Paste files and a picture from another program | pass | pass |
+| Files dropped from another program into a folder and onto the sidebar | pass | pass |
+| Drag inside the app: move, and copy with Ctrl | pass | pass |
+| Upload and Save to Computer with the native dialogs | pass, same SHA-256 | pass, same SHA-256 |
+| Delete, Recover Images with the live scan, restore | pass, "Identical" | pass, "Identical" |
+| Video, audio and PDF in the viewer; `evil.html` does not run | pass | pass |
+| Maximise, move, F11, second start, Ctrl+Q | pass | pass |
+| Wayland (Weston): start, maximise, upload dialog, scan | not run | pass |
+| `apt-get install -s` on a clean system | pass | pass (also on 26.04) |
+
+Not done: a real installation, the kernel and desktop of 22.04 and 24.04 (the container ran on the kernel of 26.04), Linux Mint
+itself, drag and drop on Wayland with GTK 3.
