@@ -15,6 +15,9 @@ func TestPrepare(t *testing.T) {
 	if err := Prepare(Config{Image: filepath.Join(t.TempDir(), "lab.img"), SizeMB: 16}); err == nil {
 		t.Fatal("lab.img must be refused")
 	}
+	if err := Prepare(Config{Storage: "home", Image: filepath.Join(t.TempDir(), "web.img"), SizeMB: 16}); err == nil {
+		t.Fatal("an unknown storage must be refused")
+	}
 	tmp := t.TempDir()
 	c := Config{Image: filepath.Join(tmp, "web.img"), State: filepath.Join(tmp, "web-state.json"), SizeMB: 16}
 	if err := Prepare(c); err != nil {

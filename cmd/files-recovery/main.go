@@ -18,6 +18,7 @@ import (
 	"recovery-lab/frontend"
 	"recovery-lab/internal/app"
 	"recovery-lab/internal/desktop"
+	"recovery-lab/internal/storage"
 )
 
 // version is set by the build (make app).
@@ -33,6 +34,7 @@ const (
 func main() {
 	var c app.Config
 	// developer options, not in --help
+	flag.StringVar(&c.Storage, "storage", storage.Virtual, "")
 	flag.StringVar(&c.Image, "image", "", "")
 	flag.IntVar(&c.SizeMB, "size", 512, "")
 	flag.BoolVar(&c.Reset, "reset", false, "")

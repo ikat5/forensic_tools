@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"recovery-lab/internal/recovery"
+	"recovery-lab/internal/storage"
 	"recovery-lab/internal/vfs"
 )
 
@@ -25,8 +26,9 @@ func Open(c Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	rec := &Recover{recovery.New(fsys)}
-	return &App{Files: &Files{fsys, rec}, Trash: &Trash{fsys}, Recover: rec, Disk: &Disk{fsys}}, nil
+	st, src := storage.VirtualDisk{FS: fsys}, storage.NewImageSource(c.Image)
+	rec := &Recover{recovery.New(fsys, src), src}
+	return &App{Files: &Files{st, rec}, Trash: &Trash{st}, Recover: rec, Disk: &Disk{st}}, nil
 }
 
 // OpenSource opens the file of any page and returns it with its name. The caller closes it.
@@ -44,4 +46,7 @@ func (a *App) OpenSource(s Source) (*os.File, string, error) {
 }
 
 // Close ends running scans and removes their folders.
-func (a *App) Close() { a.Recover.Close() }
+func (a *App) Close() {
+	a.Recover.Close()
+	a.Recover.src.Close()
+}

@@ -9,25 +9,27 @@ import (
 	"strings"
 
 	"recovery-lab/internal/disk"
+	"recovery-lab/internal/storage"
 	"recovery-lab/internal/vfs"
 )
 
 // Disk is the virtual disk itself.
-type Disk struct{ fs *vfs.FS }
+type Disk struct{ st storage.Storage }
 
 // Info returns the size, free space, UUID and generation of the disk.
-func (s *Disk) Info() (vfs.DiskInfo, error) { return s.fs.Disk() }
+func (s *Disk) Info() (vfs.DiskInfo, error) { return s.st.Usage() }
 
 // homeFolders are created in a new image, as in a fresh Ubuntu home.
 var homeFolders = []string{"Desktop", "Documents", "Downloads", "Music", "Pictures", "Public", "Templates", "Videos"}
 
 // Config says which disk to open and how to create it.
 type Config struct {
-	Image  string // the ext4 image
-	State  string // its state file, outside the image
-	SizeMB int    // used only when creating
-	Reset  bool   // delete the image and its state first
-	Seed   string // optional host folder whose files are copied into the home folders of a new disk
+	Storage string // where the files live: storage.Virtual (also if empty)
+	Image   string // the ext4 image
+	State   string // its state file, outside the image
+	SizeMB  int    // used only when creating
+	Reset   bool   // delete the image and its state first
+	Seed    string // optional host folder whose files are copied into the home folders of a new disk
 }
 
 // StatePath is the state file next to the image: disk/web.img → disk/web-state.json.
@@ -38,6 +40,9 @@ func StatePath(img string) string {
 // Prepare creates the image if it is missing (or on Reset): a skeleton
 // home in a temp folder, seed files sorted into it by type, then mke2fs -d.
 func Prepare(c Config) error {
+	if c.Storage != "" && c.Storage != storage.Virtual {
+		return fmt.Errorf("unknown storage %q: only %q exists", c.Storage, storage.Virtual)
+	}
 	if filepath.Base(c.Image) == "lab.img" {
 		return errors.New("refusing to use lab.img: the CLI lab image must stay untouched")
 	}

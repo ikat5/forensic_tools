@@ -127,6 +127,7 @@ browser (frontend/: plain ES modules, no build step)
 cmd/webapp        the web server
 internal/httpapi  HTTP API, security headers (shared with the desktop app)
 internal/app      Files, Trash, Recover, Disk: what the user can do
+   ├── internal/storage   the interfaces between the app and the disk; the virtual disk implements them
    ├── internal/vfs       folders, names, Trash, copy/cut/paste, Recent/Starred/Search, state file
    │      └── internal/disk   runs debugfs on disk/web.img (no mount, no root)
    └── internal/recovery  Recover: runs the scanner, sorts, names and checks what it finds
@@ -199,6 +200,7 @@ recovery-lab/
 │   ├── httpapi/         the JSON API over app
 │   ├── desktop/         desktop only: folders, settings, requests of the window
 │   ├── disk/            debugfs wrapper for the virtual disk
+│   ├── storage/         the Storage and Source interfaces, and the virtual disk behind them
 │   ├── vfs/             folders, Trash, paste, Recent/Starred/Search
 │   ├── recovery/        Recover: scans, types, status, restore
 │   ├── ext4/            on-disk structures: superblock, inode, extent tree

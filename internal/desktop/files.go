@@ -124,7 +124,7 @@ func (s *Server) uploadOffered(a *app.App, id int, dir, name string) (string, er
 	if name == "" {
 		name = filepath.Base(host)
 	}
-	return a.Files.Upload(dir, name, f)
+	return a.Files.Create(dir, name, f)
 }
 
 // save copies files of the disk (or recovered ones) to the computer. One file

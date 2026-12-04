@@ -32,6 +32,7 @@ export const binSize = (n) => (n >= 2 ** 30 ? `${+(n / 2 ** 30).toFixed(1)} GB` 
 export const HOME = {
   title: 'Recover Deleted Files',
   sub: (file, size) => `Choose what to look for. The scan reads <strong>${file}</strong>${size ? ` (${size}, ext4)` : ''} block by block.<br>Nothing changes until you restore a file.`,
+  source: 'Disk to scan',
   deep: 'Deep scan', deepSub: 'Slower. Also finds files with no name.',
   how: 'How it works', howSub: 'See what happens to a deleted file, and how Files brings it back.',
   choose: 'Choose what to recover',

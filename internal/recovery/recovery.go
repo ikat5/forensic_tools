@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"recovery-lab/internal/ext4"
+	"recovery-lab/internal/storage"
 	"recovery-lab/internal/vfs"
 )
 
@@ -102,17 +104,27 @@ type TypeCount struct {
 // Recovery runs scans in the background and keeps one finished scan per
 // (generation, deep) for one FS.
 type Recovery struct {
-	fs    *vfs.FS
-	mu    sync.Mutex // guards scans and the scan folders of finished scans
+	fs    *vfs.FS        // names, hashes and dates to compare with, and where restored files go
+	src   storage.Source // what is scanned
+	mu    sync.Mutex     // guards scans and the scan folders of finished scans
 	scans map[string]*scan
 
 	layoutMu sync.Mutex // guards layout
 	layout   *layout
 }
 
-// New returns a Recovery for fs.
-func New(fs *vfs.FS) *Recovery {
-	return &Recovery{fs: fs, scans: map[string]*scan{}}
+// New returns a Recovery that scans src, the disk of fs. The caller closes src after it.
+func New(fs *vfs.FS, src storage.Source) *Recovery {
+	return &Recovery{fs: fs, src: src, scans: map[string]*scan{}}
+}
+
+// device reads the filesystem of the source. Call it under the disk mutex.
+func (r *Recovery) device() (*ext4.Device, error) {
+	rd, size, err := r.src.ReaderAt()
+	if err != nil {
+		return nil, err
+	}
+	return ext4.New(rd, size)
 }
 
 // Close cancels running scans and removes every scan folder.

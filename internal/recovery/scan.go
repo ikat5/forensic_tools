@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	"recovery-lab/internal/ext4"
 	"recovery-lab/internal/scanner"
 	"recovery-lab/internal/vfs"
 )
@@ -103,12 +102,11 @@ func (r *Recovery) scanDisk(s *scan) (err error) {
 		if s.dir, err = os.MkdirTemp("", fmt.Sprintf("recovery-lab-scan-%d-%v-", snap.Gen, s.deep)); err != nil {
 			return err
 		}
-		dev, err := ext4.Open(snap.Image)
+		dev, err := r.device()
 		if err != nil {
 			return err
 		}
-		defer dev.Close()
-		l, err := r.loadLayout(dev, snap.Image, snap.Gen)
+		l, err := r.loadLayout(dev, snap.Gen)
 		if err != nil {
 			return err
 		}

@@ -6,8 +6,8 @@ Plan: [DESKTOP_APP_PROMPT.md](DESKTOP_APP_PROMPT.md). Decisions and WebKitGTK fi
 |---|---|
 | D1 Desktop shell | done |
 | D2 Native integration | done |
-| D3 Storage and Source interfaces | next |
-| D4 Packaging | open |
+| D3 Storage and Source interfaces | done |
+| D4 Packaging | next |
 
 ## How it was tested
 
@@ -64,3 +64,10 @@ window to the front; size is remembered; audio, video, PDF and the text editor; 
 
 Left open in D1 and done now: "Move to…" through the menu, drop on the Trash and a folder onto itself by mouse, every Recover
 type one by one.
+
+## D3: Storage and Source interfaces
+
+`go vet` and `go test ./... -race` are green, with new tests for both interfaces. `cmd/webapp` and the command-line tools
+still build. Repeated in the window, with the same results as in D2: upload, "Move to…" with a conflict, Trash and Undo,
+every Recover type, the live scan with its notification, Reset Virtual Disk and a scan of the new disk. New on the screen:
+"Disk to scan: Virtual disk" on the Recover page.

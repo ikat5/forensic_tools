@@ -377,3 +377,20 @@ What does not work in WebKitGTK 2.52 and what the app does instead (checked on m
 - **Temp folders carry the process id.** The single-instance check covers one login session only. The first version removed
   the temp folder of an instance that ran in another session; scans there failed until it was restarted.
 - **Licence:** the repository has no licence file, so About says that none has been chosen yet.
+
+## 15. DESKTOP_APP_PROMPT, phase D3: Storage and Source (`internal/storage`)
+
+- **Differences from the sketch in section 6.** Calls take several items where the user can select several, so one action is
+  one lock and one new generation. `Copy` and `Move` take trashed and host files too, because Paste does. `Star`, `Starred`,
+  `Recent`, `Search`, `SaveText`, `OpenTrash`, `EmptyTrash` and `DeleteTrash` were added: the app has these functions. `Open`
+  returns an `*os.File`, because video needs seeking.
+- **Who uses what.** The services Files, Trash and Disk have only a `Storage`. Recover scans only a `Source`. The recovery
+  engine also keeps its `*vfs.FS`: the deleted log, the hashes to compare with, and the lock that stops writes during a scan
+  have no counterpart on a real disk, so an interface for them now would be a guess.
+- **`ext4` and `recovery` changed a little**, although the plan says to keep them. `ext4.New` reads from an `io.ReaderAt`
+  (`Open` uses it and works as before) and `recovery.New` takes the `Source`. Without that the engine would open the image by
+  its path and `Source` would do nothing.
+- **Tests for later versions:** `testStorage` and `testSource` in `storage_test.go` check any implementation. `RealHome` needs
+  only a function that returns an empty one.
+- **`--storage`** accepts `virtual` only. The list under "Disk to scan" comes from `GET /api/recover/sources`. The choice is
+  not sent with the scan yet, because there is only one.

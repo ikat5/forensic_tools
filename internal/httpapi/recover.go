@@ -24,6 +24,10 @@ func (s *server) recoverTypes(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, counts)
 }
 
+func (s *server) recoverSources(w http.ResponseWriter, _ *http.Request) {
+	WriteJSON(w, s.Recover.Disks())
+}
+
 // recoverDiskMap draws the disk as ?cells= cells (576 if not given).
 func (s *server) recoverDiskMap(w http.ResponseWriter, r *http.Request) {
 	n := recovery.DefaultCells

@@ -15,6 +15,7 @@ import (
 
 	"recovery-lab/internal/disk"
 	"recovery-lab/internal/report"
+	"recovery-lab/internal/storage"
 	"recovery-lab/internal/vfs"
 )
 
@@ -39,6 +40,12 @@ func newFS(t *testing.T) *vfs.FS {
 		t.Fatal(err)
 	}
 	return f
+}
+
+func newRecovery(t *testing.T, f *vfs.FS) *Recovery {
+	src := storage.NewImageSource(f.Image())
+	t.Cleanup(func() { src.Close() })
+	return New(f, src)
 }
 
 // must returns v, or panics (failing the test) on err.
@@ -126,7 +133,7 @@ func TestRecoverByType(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := New(f)
+	r := newRecovery(t, f)
 	defer r.Close()
 
 	counts := map[string]int{}
@@ -245,7 +252,7 @@ func TestLiveCopiesAndNames(t *testing.T) {
 	}
 	must(f.Rename("/Pictures/b.png", "a.png")) // a live a.png now holds other content
 
-	r := New(f)
+	r := newRecovery(t, f)
 	defer r.Close()
 	hidden := must(r.Scan("image", false, false))
 	if len(hidden.Items) != 1 || hidden.Items[0].Name != "a.png" {

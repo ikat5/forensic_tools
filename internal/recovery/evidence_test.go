@@ -17,7 +17,7 @@ var bg = context.Background()
 // has a journal; a 1 MB upload turns exactly its free cells into used ones.
 func TestDiskMap(t *testing.T) {
 	f := newFS(t)
-	r := New(f)
+	r := newRecovery(t, f)
 	defer r.Close()
 	before := must(r.DiskMap(bg, 0)) // too small: clamped
 	if len(before.Cells) > minCells {
@@ -86,7 +86,7 @@ func TestEvidence(t *testing.T) {
 	}
 	uploadAll(t, f, []file{{"/Desktop/big.bin", random(200000)}})
 
-	r := New(f)
+	r := newRecovery(t, f)
 	defer r.Close()
 	dm := must(r.DiskMap(bg, DefaultCells))
 	byName := map[string]Item{}
@@ -151,7 +151,7 @@ func TestScanEvents(t *testing.T) {
 	if err := f.Delete([]string{"/Pictures/copy.png", "/Pictures/lost.pdf"}); err != nil {
 		t.Fatal(err)
 	}
-	r := New(f)
+	r := newRecovery(t, f)
 	defer r.Close()
 	id, cached := r.Start(false)
 	if cached {
@@ -182,7 +182,7 @@ func TestScanEvents(t *testing.T) {
 
 func TestCancelScan(t *testing.T) {
 	f := newFS(t)
-	r := New(f)
+	r := newRecovery(t, f)
 	defer r.Close()
 	// hold the disk, so the scan is still waiting when it is cancelled
 	hold, held := make(chan struct{}), make(chan struct{})

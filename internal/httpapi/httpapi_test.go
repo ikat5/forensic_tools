@@ -19,6 +19,7 @@ import (
 	"recovery-lab/internal/app"
 	"recovery-lab/internal/disk"
 	"recovery-lab/internal/recovery"
+	"recovery-lab/internal/storage"
 	"recovery-lab/internal/vfs"
 )
 
@@ -220,6 +221,11 @@ func TestEndToEnd(t *testing.T) {
 		Count int
 	}
 	a.ok("GET", "/api/recover/types", nil, &types)
+	var sources []storage.SourceInfo
+	a.ok("GET", "/api/recover/sources", nil, &sources)
+	if len(sources) != 1 || sources[0].ID != storage.Virtual || sources[0].Name != "Virtual disk" {
+		t.Fatalf("%+v", sources)
+	}
 	counts := map[string]int{}
 	for _, c := range types {
 		counts[c.Key] = c.Count

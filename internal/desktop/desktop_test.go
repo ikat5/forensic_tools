@@ -205,7 +205,7 @@ func TestServerBroken(t *testing.T) {
 
 func (c client) put(dir, name, text string) {
 	c.t.Helper()
-	if _, err := c.s.app.Files.Upload(dir, name, strings.NewReader(text)); err != nil {
+	if _, err := c.s.app.Files.Create(dir, name, strings.NewReader(text)); err != nil {
 		c.t.Fatal(err)
 	}
 }

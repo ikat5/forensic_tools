@@ -3,37 +3,31 @@ package app
 import (
 	"os"
 	"path"
+	"strings"
 
+	"recovery-lab/internal/storage"
 	"recovery-lab/internal/vfs"
 )
 
 // Files is the file manager: folders, files, clipboard, Recent, Starred, Search.
 type Files struct {
-	*vfs.FS
+	storage.Storage
 	rec *Recover
-}
-
-// openDumped copies a file out of the image with dump and opens the copy. The
-// copy has no name any more, so it is gone when the caller closes it.
-// shortcut: every call dumps the whole file again (each video Range request too);
-// cache dumps by inode + generation if large media gets slow.
-func openDumped(dump func(host string) error) (*os.File, error) {
-	tmp, err := os.CreateTemp("", "recovery-lab-raw-*")
-	if err != nil {
-		return nil, err
-	}
-	tmp.Close()
-	defer os.Remove(tmp.Name())
-	if err := dump(tmp.Name()); err != nil {
-		return nil, err
-	}
-	return os.Open(tmp.Name())
 }
 
 // Open opens the file p and returns it with its name. The caller closes it.
 func (s *Files) Open(p string) (*os.File, string, error) {
-	f, err := openDumped(func(host string) error { return s.Dump(p, host) })
+	f, err := s.Storage.Open(p)
 	return f, path.Base(p), err
+}
+
+// NewFile creates an empty file and returns its path. Unlike an uploaded
+// file, the user typed its name, so a name that cannot be used is an error.
+func (s *Files) NewFile(dir, name string) (string, error) {
+	if err := vfs.ValidName(name); err != nil {
+		return "", err
+	}
+	return s.Create(dir, name, strings.NewReader(""))
 }
 
 // KindRecovered is a Source on the Recover page. The other kinds are vfs.KindFS and vfs.KindTrash.
@@ -112,7 +106,11 @@ func (s *Files) Paste(dest string, cut bool, sources []Source, pol vfs.Policy) (
 		return Source{Kind: v.Kind, Path: v.Path}
 	}
 
-	res, err := s.FS.Paste(dest, cut, srcs, pol)
+	put := s.Copy
+	if cut {
+		put = s.Move
+	}
+	res, err := put(srcs, dest, pol)
 	for _, d := range res.Done {
 		out.Done = append(out.Done, Done{back(d.Source), d.Path})
 	}

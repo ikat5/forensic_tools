@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 )
 
@@ -41,7 +42,8 @@ var le = binary.LittleEndian
 
 // Device is a read-only view of an ext4 image or block device.
 type Device struct {
-	f    *os.File
+	r    io.ReaderAt
+	f    *os.File // what Close closes; nil if the caller owns r
 	Size int64
 	SB   *Superblock
 }
@@ -64,17 +66,34 @@ func Open(path string) (*Device, error) {
 			size = end
 		}
 	}
-	d := &Device{f: f, Size: size}
-	sb, err := d.readSuperblock()
+	d, err := New(f, size)
 	if err != nil {
 		f.Close()
+		return nil, err
+	}
+	d.f = f
+	return d, nil
+}
+
+// New reads a filesystem of size bytes from r. The caller keeps r open while
+// it uses the Device and closes it afterwards.
+func New(r io.ReaderAt, size int64) (*Device, error) {
+	d := &Device{r: r, Size: size}
+	sb, err := d.readSuperblock()
+	if err != nil {
 		return nil, err
 	}
 	d.SB = sb
 	return d, nil
 }
 
-func (d *Device) Close() error { return d.f.Close() }
+// Close closes what Open opened.
+func (d *Device) Close() error {
+	if d.f == nil {
+		return nil
+	}
+	return d.f.Close()
+}
 
 // ReadAt reads n bytes at an absolute byte offset, clamped to the device size.
 func (d *Device) ReadAt(off int64, n int) ([]byte, error) {
@@ -85,7 +104,7 @@ func (d *Device) ReadAt(off int64, n int) ([]byte, error) {
 		n = int(d.Size - off)
 	}
 	buf := make([]byte, n)
-	if _, err := d.f.ReadAt(buf, off); err != nil {
+	if _, err := d.r.ReadAt(buf, off); err != nil {
 		return nil, err
 	}
 	return buf, nil

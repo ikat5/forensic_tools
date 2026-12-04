@@ -3,7 +3,6 @@ package recovery
 import (
 	"context"
 	"errors"
-	"path/filepath"
 
 	"recovery-lab/internal/ext4"
 )
@@ -54,13 +53,13 @@ type GroupSpan struct {
 
 // readLayout classifies every block from the superblock, the group
 // descriptors, the block bitmaps and the journal inode. It only reads.
-func readLayout(dev *ext4.Device, img string, gen uint64) (*layout, error) {
+func readLayout(dev *ext4.Device, image string, gen uint64) (*layout, error) {
 	sb := dev.SB
 	gds, err := dev.GroupDescs()
 	if err != nil {
 		return nil, err
 	}
-	l := &layout{gen: gen, image: filepath.Base(img), blockSize: sb.BlockSize, firstBlock: uint64(sb.FirstDataBlock),
+	l := &layout{gen: gen, image: image, blockSize: sb.BlockSize, firstBlock: uint64(sb.FirstDataBlock),
 		perGroup: uint64(sb.BlocksPerGroup), class: make([]byte, sb.BlocksCount)}
 	for i := range l.class {
 		l.class[i] = classFree
@@ -229,13 +228,12 @@ func (r *Recovery) DiskMap(ctx context.Context, n int) (DiskMap, error) {
 	if l != nil && l.gen == r.fs.Generation() {
 		return l.diskMap(n), nil
 	}
-	err := r.fs.WithLock(func(img string, gen uint64) error {
-		dev, err := ext4.Open(img)
+	err := r.fs.WithLock(func(_ string, gen uint64) error {
+		dev, err := r.device()
 		if err != nil {
 			return err
 		}
-		defer dev.Close()
-		l, err = r.loadLayout(dev, img, gen)
+		l, err = r.loadLayout(dev, gen)
 		return err
 	})
 	if err != nil {
@@ -245,13 +243,13 @@ func (r *Recovery) DiskMap(ctx context.Context, n int) (DiskMap, error) {
 }
 
 // loadLayout returns the cached layout of this generation, or reads and caches it.
-func (r *Recovery) loadLayout(dev *ext4.Device, img string, gen uint64) (*layout, error) {
+func (r *Recovery) loadLayout(dev *ext4.Device, gen uint64) (*layout, error) {
 	r.layoutMu.Lock()
 	defer r.layoutMu.Unlock()
 	if r.layout != nil && r.layout.gen == gen {
 		return r.layout, nil
 	}
-	l, err := readLayout(dev, img, gen)
+	l, err := readLayout(dev, r.src.Describe().Image, gen)
 	if err != nil {
 		return nil, errors.Join(errors.New("cannot read the disk layout"), err)
 	}

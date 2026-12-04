@@ -43,6 +43,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/trash/delete", s.trashDelete)
 	mux.HandleFunc("POST /api/trash/empty", s.trashEmpty)
 	// recover
+	mux.HandleFunc("GET /api/recover/sources", s.recoverSources)
 	mux.HandleFunc("GET /api/recover/types", s.recoverTypes)
 	mux.HandleFunc("GET /api/recover/diskmap", s.recoverDiskMap)
 	mux.HandleFunc("POST /api/recover/scan", s.recoverScan)
@@ -156,7 +157,7 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 		if part.FormName() != "files" || part.FileName() == "" {
 			continue
 		}
-		p, err := s.Files.Upload(dir, part.FileName(), part)
+		p, err := s.Files.Create(dir, part.FileName(), part)
 		if err != nil {
 			WriteErr(w, r, err, map[string]any{"paths": paths})
 			return
@@ -190,7 +191,7 @@ func (s *server) raw(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) info(w http.ResponseWriter, r *http.Request) {
-	in, err := s.Files.Info(r.URL.Query().Get("path"))
+	in, err := s.Files.Stat(r.URL.Query().Get("path"))
 	if err != nil {
 		WriteErr(w, r, err, nil)
 		return
@@ -242,7 +243,7 @@ func (s *server) deletePaths(w http.ResponseWriter, r *http.Request) {
 		WriteErr(w, r, err, nil)
 		return
 	}
-	if err := s.Files.Delete(req.Paths); err != nil {
+	if err := s.Files.DeletePermanently(req.Paths); err != nil {
 		WriteErr(w, r, err, nil)
 		return
 	}
