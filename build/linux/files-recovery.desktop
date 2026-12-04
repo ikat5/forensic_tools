@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Files Recovery
+Comment=Browse files and recover deleted ones
+Exec=files-recovery
+Icon=files-recovery
+Categories=Utility;System;FileTools;
+Keywords=files;recover;undelete;trash;forensics;
+StartupWMClass=org.recoverylab.FilesRecovery
+StartupNotify=true

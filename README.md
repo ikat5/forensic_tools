@@ -16,9 +16,11 @@ what you lost in plain English:
 Everything happens inside this folder. No real user data, no root required for
 recovery, nothing touches your actual disks.
 
-It also has **Files**, a web app that looks and works like Ubuntu's file
-manager on its own ext4 virtual disk, with a Trash and a **Recover** page built
-on the same engine: delete a file, then watch it come back
+It also has **Files Recovery**, a desktop app that looks and works like Ubuntu's
+file manager on its own ext4 virtual disk, with a Trash and a **Recover** page
+built on the same engine: delete a file, then watch it come back
+(see [Files Recovery — the desktop app](#files-recovery--the-desktop-app)).
+The same user interface also runs in a browser, for development
 (see [Files — the web app](#files--the-web-app)).
 
 ---
@@ -48,6 +50,64 @@ sha256sum disk/sample_files/vacation.jpg recovered/image/vacation.jpg
 > Build note: use `go build ./cmd/...` (or `make build`), not `go build ./...`.
 > The lab writes a realistic `server.go` sample into `disk/sample_files/`, and
 > scoping the build keeps the toolchain from trying to compile that sample.
+
+---
+
+## Files Recovery — the desktop app
+
+For **Ubuntu 24.04 or newer** (GNOME, Wayland or X11). It has its own window,
+opens no port and uses no network.
+
+### Install
+
+```bash
+sudo apt install ./bin/files-recovery_1.0.0_amd64.deb
+```
+
+Then start **Files Recovery** from the app grid, or `files-recovery` in a
+terminal. `apt` also installs what the app needs: `libgtk-4-1`,
+`libwebkitgtk-6.0-4`, `libjavascriptcoregtk-6.0-1`, `libsoup-3.0-0`,
+`libglib2.0-0t64`, `libx11-6`, `hicolor-icon-theme`, `e2fsprogs` and `xdg-utils`.
+
+### Build it
+
+You need Go 1.26+ ([go.dev/dl](https://go.dev/dl/) or `sudo snap install go --classic`) and these packages:
+
+```bash
+sudo apt install build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev e2fsprogs
+make app        # bin/files-recovery, runs without installing
+make deb        # bin/files-recovery_1.0.0_amd64.deb
+make launcher   # optional: adds bin/files-recovery to your own app grid, without the package
+```
+
+The first `make deb` downloads the packager of Wails. The entry of
+`make launcher` hides the one of the package: delete
+`~/.local/share/applications/files-recovery.desktop` before you install the package.
+
+### Where your files are
+
+The first start creates a **512 MB virtual disk**. Everything in the window
+happens inside it, never on your own files.
+
+| What | Where |
+|---|---|
+| Virtual disk and its state | `~/.local/share/files-recovery/` |
+| Window size and view settings | `~/.config/files-recovery/settings.json` |
+
+Files come in by drag and drop from Nautilus, Ctrl+V or *Upload Files…*, and go
+out with *Save to Computer…*. *Reset Virtual Disk…* in the ≡ menu starts again
+with an empty disk.
+
+### Remove
+
+```bash
+sudo apt remove files-recovery
+```
+
+This keeps your virtual disk. Delete `~/.local/share/files-recovery` and
+`~/.config/files-recovery` yourself if you do not need them any more.
+
+[How to use it](#how-to-use-it) is the same as for the web app.
 
 ---
 

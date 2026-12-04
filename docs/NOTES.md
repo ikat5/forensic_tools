@@ -394,3 +394,16 @@ What does not work in WebKitGTK 2.52 and what the app does instead (checked on m
   only a function that returns an empty one.
 - **`--storage`** accepts `virtual` only. The list under "Disk to scan" comes from `GET /api/recover/sources`. The choice is
   not sent with the scan yet, because there is only one.
+
+## 16. DESKTOP_APP_PROMPT, phase D4: packaging
+
+- **`make deb`** runs `wails3 tool package` (nfpm inside) with `go run` at the version in `go.mod`, so nothing has to be
+  installed and `go.mod` does not change. The configuration is `build/linux/nfpm.yaml`.
+- **Dependencies** are the libraries that the program is linked to, with the names of Ubuntu 24.04 and newer, and the programs
+  it starts: `debugfs` and `mke2fs` (e2fsprogs) and `xdg-open` (xdg-utils).
+- **`StartupWMClass`** is the Wayland app id. On X11 the class is `files-recovery`, the name of the `.desktop` file.
+- **Removing** never touches home folders. `postremove.sh` prints where the virtual disk stays.
+- **Maintainer** in the package is a placeholder, because the field is public. Set it before publishing the package. A licence
+  is missing too.
+- **No AppImage.** Wails can make one, but it downloads `linuxdeploy` from a moving "continuous" release and runs it, which
+  goes against pinning versions. The result would still need `e2fsprogs` from the system.

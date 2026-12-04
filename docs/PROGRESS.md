@@ -7,7 +7,7 @@ Plan: [DESKTOP_APP_PROMPT.md](DESKTOP_APP_PROMPT.md). Decisions and WebKitGTK fi
 | D1 Desktop shell | done |
 | D2 Native integration | done |
 | D3 Storage and Source interfaces | done |
-| D4 Packaging | next |
+| D4 Packaging | done, except `sudo apt install` and `sudo apt remove` on a real system (see below) |
 
 ## How it was tested
 
@@ -67,7 +67,24 @@ type one by one.
 
 ## D3: Storage and Source interfaces
 
-`go vet` and `go test ./... -race` are green, with new tests for both interfaces. `cmd/webapp` and the command-line tools
+`make vet test` (`go vet`, `go test -race`) is green, with new tests for both interfaces. `go test ./...` also finds the
+sample sources that the lab generates in `disk/sample_files` and `recovered`; those do not build, as the Makefile says. `cmd/webapp` and the command-line tools
 still build. Repeated in the window, with the same results as in D2: upload, "Move to…" with a conflict, Trash and Undo,
 every Recover type, the live scan with its notification, Reset Virtual Disk and a scan of the new disk. New on the screen:
 "Disk to scan: Virtual disk" on the Recover page.
+
+## D4: packaging
+
+`make deb` builds `bin/files-recovery_1.0.0_amd64.deb` with the packager of Wails 3.1.0.
+
+| Check | Result |
+|---|---|
+| Contents, owners and modes; `desktop-file-validate` | pass (one hint: Utility and System are both main categories, as the plan asks) |
+| `apt-get install -s ./files-recovery_*.deb` | pass: the dependencies resolve on Ubuntu 26.04. This only simulates. |
+| Install and remove with `dpkg` in a throwaway root | pass; removing prints where the virtual disk stays |
+| Start through the installed `.desktop` file with a new home folder | pass: icon found at 24, 48 and 256 px, welcome dialog, disk created |
+| In the packaged program: upload with the native dialog, delete, Recover Images, quit | pass, "Identical"; no open port, temp folder gone |
+| The other points of the checklist | not repeated with the package: it has the same code as the builds tested in D1 to D3 |
+| Ubuntu 24.04 | the program needs no function that the GTK, WebKitGTK, GLib and libsoup of the 24.04 release do not have, and glibc 2.38 (24.04 has 2.39). It was not started there. |
+| `sudo apt install` and `sudo apt remove`, entry in the GNOME app grid | **not done**: they need the administrator password |
+| AppImage | **not made**: see NOTES.md, section 16 |

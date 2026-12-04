@@ -5,7 +5,7 @@
 # and scoping keeps the Go toolchain from trying to compile that sample as part
 # of this module.
 
-.PHONY: all build lab recover-photos recover-pdf recover-all clean vet test fmt web serve app
+.PHONY: all build lab recover-photos recover-pdf recover-all clean vet test fmt web serve app launcher deb
 
 # cmd/files-recovery needs the GTK and WebKit development packages (see the
 # README). Without them, vet and test leave it out.
@@ -28,6 +28,24 @@ test:
 # The desktop app. "production" leaves out the developer tools of the window.
 app:
 	go build -tags production -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/files-recovery ./cmd/files-recovery
+
+# The Debian package, made by the packager of Wails at the version in go.mod.
+# files-recovery.png is files-recovery.svg at 256 px: render it again if the drawing changes.
+GOARCH := $(shell go env GOARCH)
+DEB := bin/files-recovery_$(VERSION)_$(GOARCH).deb
+deb: app
+	VERSION=$(VERSION) GOARCH=$(GOARCH) go run github.com/wailsapp/wails/v3/cmd/wails3@$(shell go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3) \
+		tool package -format deb -name files-recovery -config build/linux/nfpm.yaml -out bin
+	mv bin/files-recovery.deb $(DEB)
+	@echo "Install it with: sudo apt install ./$(DEB)"
+
+# Adds bin/files-recovery to this user's app grid. The dock takes the icon of the window from here too.
+LAUNCHERS := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)/applications
+launcher:
+	mkdir -p "$(LAUNCHERS)"
+	sed -e 's|^Exec=.*|Exec="$(CURDIR)/bin/files-recovery"|' -e 's|^Icon=.*|Icon=$(CURDIR)/build/linux/files-recovery.svg|' \
+		build/linux/files-recovery.desktop > "$(LAUNCHERS)/files-recovery.desktop"
+	-update-desktop-database -q "$(LAUNCHERS)"
 
 # The developer web server for the same user interface (MASTER_PROMPT section 14). The web files are embedded,
 # so rebuild after changing anything in frontend/.
@@ -56,5 +74,5 @@ recover-all: build
 	./recover --image disk/lab.img --want everything --out recovered --json recovered/evidence.json
 
 clean:
-	rm -f recover labsetup webapp bin/files-recovery
+	rm -f recover labsetup webapp bin/files-recovery bin/files-recovery_*.deb
 	rm -rf recovered disk/lab.img disk/sample_files
