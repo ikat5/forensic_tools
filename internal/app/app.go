@@ -5,6 +5,8 @@
 package app
 
 import (
+	"os"
+
 	"recovery-lab/internal/recovery"
 	"recovery-lab/internal/vfs"
 )
@@ -25,6 +27,20 @@ func Open(c Config) (*App, error) {
 	}
 	rec := &Recover{recovery.New(fsys)}
 	return &App{Files: &Files{fsys, rec}, Trash: &Trash{fsys}, Recover: rec, Disk: &Disk{fsys}}, nil
+}
+
+// OpenSource opens the file of any page and returns it with its name. The caller closes it.
+func (a *App) OpenSource(s Source) (*os.File, string, error) {
+	switch s.Kind {
+	case vfs.KindFS:
+		return a.Files.Open(s.Path)
+	case vfs.KindTrash:
+		return a.Trash.Open(s.ID)
+	case KindRecovered:
+		f, it, err := a.Recover.Open(s.ScanID, s.ID)
+		return f, it.Name, err
+	}
+	return nil, "", BadRequest("unknown source kind %q", s.Kind)
 }
 
 // Close ends running scans and removes their folders.

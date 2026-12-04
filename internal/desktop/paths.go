@@ -4,6 +4,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,8 +14,8 @@ import (
 
 const dirName = "files-recovery"
 
-// tempPattern names the one temp folder of a run.
-const tempPattern = "files-recovery-*"
+// tempPrefix starts the name of the one temp folder of a run. The process id follows.
+const tempPrefix = "files-recovery-"
 
 // DataDir is ~/.local/share/files-recovery ($XDG_DATA_HOME if it is set).
 func DataDir() (string, error) {
@@ -52,15 +53,23 @@ func DiskPaths(c *app.Config) error {
 	return nil
 }
 
+// userTemp is the TMPDIR that programs we start should get.
+var userTemp = os.TempDir()
+
 // UseTempDir gives this run its own temp folder, for scans and file copies
 // too, and returns the function that removes it. Folders that a crashed run
-// left behind are removed first: call it only as the single instance.
+// left behind are removed first. A folder of a running process stays: the
+// single-instance check only covers one login session.
 func UseTempDir() (cleanup func(), err error) {
-	old, _ := filepath.Glob(filepath.Join(os.TempDir(), tempPattern))
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), tempPrefix+"*"))
 	for _, d := range old {
+		pid, _, _ := strings.Cut(strings.TrimPrefix(filepath.Base(d), tempPrefix), "-")
+		if _, err := os.Stat("/proc/" + pid); pid != "" && err == nil {
+			continue
+		}
 		os.RemoveAll(d) // best effort: another user's folder stays
 	}
-	dir, err := os.MkdirTemp("", tempPattern)
+	dir, err := os.MkdirTemp("", fmt.Sprintf("%s%d-*", tempPrefix, os.Getpid()))
 	if err != nil {
 		return nil, err
 	}

@@ -5,7 +5,8 @@ import { state, emit, store, pushUndo, selectedEntries } from '../state.js';
 import { navigate } from '../router.js';
 import { setClipboard } from '../clipboard.js';
 import { selectAll, selectOnly } from '../selection.js';
-import { download } from '../actions.js';
+import { download, openWith } from '../actions.js';
+import { isDesktop, SAVE_LABEL } from '../desktop.js';
 import { renderEntries } from '../views/files.js';
 import { THUMB_EXT, extOf, STATUS, iconHTML } from '../ui/icons.js';
 import { showMenu } from '../ui/contextmenu.js';
@@ -187,7 +188,7 @@ export function showEvidence() {
 }
 
 const buttons = (label) => `<div class="e-btns"><button type="button" class="btn suggested" data-do="restore">${esc(label)}</button>`
-  + `<button type="button" class="btn" data-do="copy">${R.copy}</button><button type="button" class="btn" data-do="download">${R.download}</button></div>`;
+  + `<button type="button" class="btn" data-do="copy">${R.copy}</button><button type="button" class="btn" data-do="download" title="${SAVE_LABEL}">${isDesktop ? 'Save…' : SAVE_LABEL}</button></div>`;
 
 function bindButtons(sel) {
   const act = { restore: () => restore(sel), copy: () => setClipboard('copy', sel), download: () => download(sel) };
@@ -271,7 +272,8 @@ export const resultHandlers = {
     { label: 'Restore to…', action: () => restoreTo(es) },
     { sep: true },
     { label: 'Copy', key: 'Ctrl+C', action: () => setClipboard('copy', es) },
-    { label: 'Download', action: () => download(es) },
+    ...(isDesktop ? [{ label: 'Open With Default App', disabled: es.length !== 1, action: () => openWith(es[0]) }] : []),
+    { label: SAVE_LABEL, action: () => download(es) },
     { sep: true },
     { label: 'Properties', key: 'Alt+Enter', action: () => properties(es) },
   ]),

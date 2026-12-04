@@ -2,7 +2,8 @@
 // Opened by Enter / double-click on a file in a folder, Recent, Starred, Search, Trash or Recover.
 import { rawURL } from '../api.js';
 import { state } from '../state.js';
-import { isDesktop } from '../desktop.js';
+import { isDesktop, SAVE_LABEL, unsaved } from '../desktop.js';
+import { download, openWith } from '../actions.js';
 import { modal, choose } from './dialogs.js';
 import { THUMB_EXT, STATUS, iconHTML, extOf } from './icons.js';
 import { mountEditor, TEXT_EXT } from './editor.js';
@@ -51,6 +52,11 @@ async function setSource(el, url, e, signal) {
   }
 }
 
+let close = null; // closes the open viewer, after asking about unsaved text
+
+/** Closes the viewer, if one is open. Resolves to false if the user wants to stay. */
+export const leaveViewer = async () => !close || close();
+
 /** Opens entry in the viewer. ←/→ step through the images of the current view. */
 export function openViewer(entry) {
   const images = state.entries.filter((x) => kindOf(x) === 'image');
@@ -62,7 +68,8 @@ export function openViewer(entry) {
       <div class="viewer-title"><h3 id="vw-t"></h3><span class="viewer-sub"></span></div>
       <span class="viewer-status" role="status"></span>
       <button type="button" class="btn small suggested" data-save hidden>Save</button>
-      <a class="icon-btn" data-download aria-label="Download" title="Download"><i class="ic ic-downloads"></i></a>
+      <button type="button" class="icon-btn" data-open aria-label="Open With Default App" title="Open With Default App"${isDesktop ? '' : ' hidden'}><i class="ic ic-desktop"></i></button>
+      <a class="icon-btn" data-download aria-label="${SAVE_LABEL}" title="${SAVE_LABEL}"><i class="ic ic-downloads"></i></a>
       <button type="button" class="icon-btn" data-close aria-label="Close" title="Close (Esc)"><i class="ic ic-close"></i></button>
     </header>
     <div class="viewer-body"></div>
@@ -105,6 +112,7 @@ export function openViewer(entry) {
         mountEditor(body, e, url, (t, err) => {
           setStatus(t, err);
           saveBtn.hidden = !editor?.dirty();
+          unsaved(!!editor?.dirty());
         }).then((ed) => { if (cur === e) { editor = ed; saveBtn.hidden = !ed.dirty(); } });
       } else {
         body.innerHTML = noPreview(e, 'There is no preview for this type of file.');
@@ -121,18 +129,21 @@ export function openViewer(entry) {
       if (i >= 0 && images.length > 1) show(images[(i + n + images.length) % images.length]);
     };
 
-    async function close() {
+    close = async () => {
       if (editor?.dirty()) {
         const r = await choose({
           title: 'Save changes?', body: `${quoted(cur.name)} has unsaved changes. If you do not save, they are lost.`,
           buttons: [{ label: 'Cancel', value: null }, { label: 'Discard', value: 'discard', kind: 'destructive' }, { label: 'Save', value: 'save', kind: 'suggested' }],
         });
-        if (!r) return;
-        if (r.value === 'save' && !(await editor.save())) return;
+        if (!r) return false;
+        if (r.value === 'save' && !(await editor.save())) return false;
       }
       loading.abort();
+      close = null;
+      unsaved(false);
       done(null);
-    }
+      return true;
+    };
 
     d.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); }); // Esc
     d.addEventListener('keydown', (ev) => {
@@ -141,6 +152,10 @@ export function openViewer(entry) {
       if (ev.key === 'ArrowRight') { ev.preventDefault(); step(1); }
     });
     d.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => step(+b.dataset.step)));
+    d.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-open]')) openWith(cur);
+      if (isDesktop && ev.target.closest('a[download]')) { ev.preventDefault(); download([cur]); }
+    });
     $('[data-close]').addEventListener('click', close);
     saveBtn.addEventListener('click', () => editor?.save().then(() => { saveBtn.hidden = !editor?.dirty(); }));
     $('[data-close]').focus();
@@ -150,5 +165,5 @@ export function openViewer(entry) {
 
 function noPreview(e, msg) {
   return `<div class="viewer-msg">${iconHTML(e)}<strong>${esc(e.name)}</strong><span>${esc(msg)}</span>`
-    + `<a class="btn" href="${esc(downloadOf(e))}" download="${esc(e.name)}">Download</a></div>`;
+    + `<a class="btn" href="${esc(downloadOf(e))}" download="${esc(e.name)}">${SAVE_LABEL}</a></div>`;
 }

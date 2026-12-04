@@ -1,8 +1,12 @@
 // The frame of the desktop window: the round buttons, the headerbar as title bar, and the first start.
-import { get } from '../api.js';
+import { get, post } from '../api.js';
 import { wails, startup } from '../desktop.js';
 import { esc } from '../util.js';
-import { modal } from './dialogs.js';
+import { modal, confirmDialog } from './dialogs.js';
+import { startOp } from './progress.js';
+import { toastError } from './toast.js';
+import { uploadOffer } from './upload.js';
+import { leaveViewer } from './viewer.js';
 
 /** Wires the window buttons and double-click on a title bar. Moving the window is CSS (--wails-draggable). */
 export function setupWindow() {
@@ -10,9 +14,43 @@ export function setupWindow() {
   document.getElementById('wm-min').addEventListener('click', () => Window.Minimise());
   document.getElementById('wm-max').addEventListener('click', () => Window.ToggleMaximise());
   document.getElementById('wm-close').addEventListener('click', () => Window.Close());
+  document.addEventListener('keydown', (e) => { // also in dialogs and text fields
+    if (e.ctrlKey && e.key.toLowerCase() === 'q') { e.preventDefault(); quit(); }
+    if (e.key === 'F11') { e.preventDefault(); Window.ToggleFullscreen(); }
+  }, true);
+  wails.Events.On('ask-to-quit', quit); // closed by the system while the text editor has changes
+  wails.Events.On('files-dropped', (e) => { uploadOffer(e.data.dir, e.data.offer); });
   document.addEventListener('dblclick', (e) => {
     if (getComputedStyle(e.target).getPropertyValue('--wails-draggable').trim() === 'drag') Window.ToggleMaximise();
   });
+}
+
+let asking = false;
+/** Quits. Unsaved text is offered for saving first. */
+export async function quit() {
+  if (asking) return;
+  asking = true;
+  if (await leaveViewer()) wails.Application.Quit();
+  asking = false;
+}
+
+/** Reset Virtual Disk…: everything on it is deleted, also what Recover could still find. */
+export async function resetDisk() {
+  if (!(await confirmDialog({
+    title: 'Reset the virtual disk?', ok: 'Reset', danger: true,
+    body: 'All files on the virtual disk, its Trash and everything that Recover could still find are deleted forever. The files on your computer are not touched.',
+  }))) return;
+  const op = startOp('Creating a new virtual disk');
+  try {
+    await post('/api/desktop/reset');
+  } catch (e) {
+    op.end();
+    toastError(e);
+    return;
+  }
+  sessionStorage.clear(); // the clipboard and the last scan belong to the old disk
+  location.hash = '#/';
+  location.reload();
 }
 
 /** Resolves when the virtual disk is open. On a first start a dialog says that it is being created, and where. */

@@ -4,15 +4,16 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"recovery-lab/frontend"
 	"recovery-lab/internal/app"
@@ -61,9 +62,11 @@ func run(c app.Config) error {
 
 	var win *application.WebviewWindow
 	var server *desktop.Server
+	notifier := notifications.New()
 	gui := application.New(application.Options{
 		Name:        appName,
 		Description: "A file manager with a Trash and a Recover page, on a real ext4 virtual disk",
+		Services:    []application.Service{application.NewService(notifier)},
 		Linux:       application.LinuxOptions{ProgramName: programName, ApplicationID: appID},
 		Assets: application.AssetOptions{
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { server.ServeHTTP(w, r) }),
@@ -97,23 +100,38 @@ func run(c app.Config) error {
 	}
 	defer removeTemp()
 	settings := desktop.LoadSettings(settingsFile)
-	server = desktop.NewServer(c, settings, native{})
+	n := &native{gui: gui, notifier: notifier}
+	server = desktop.NewServer(c, settings, n)
+	server.Version = version
 	defer server.Close()
 
+	// A stream, not events: only streams promise to keep the order.
+	gui.HandleStream("scan", func(c *application.StreamConn) {
+		var req struct {
+			ID string `json:"id"`
+		}
+		if c.ReceiveJSON(&req) == nil {
+			// The page notices a connection that ends before the scan does.
+			_ = server.ScanEvents(c.Context(), req.ID, func(e desktop.ScanEvent) error { return c.SendJSON(e) })
+		}
+	})
+
 	win = newWindow(gui, settings)
+	n.win = win
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		if to := e.Context().DropTargetDetails(); to != nil {
+			gui.Event.Emit("files-dropped", map[string]any{"dir": to.Attributes["data-drop"], "offer": server.Offer(e.Context().DroppedFiles())})
+		}
+	})
+	notifier.OnNotificationResponse(func(notifications.NotificationResult) { win.Restore(); win.Focus() })
 	return gui.Run()
 }
-
-// native is what the server asks of the window.
-type native struct{}
-
-func (native) Clipboard(ctx context.Context) ([]string, []byte, error) { return readClipboard(ctx) }
 
 // newWindow opens the window where it was last time, and remembers its size.
 func newWindow(gui *application.App, settings *desktop.Settings) *application.WebviewWindow {
 	last := settings.Window
 	opt := application.WebviewWindowOptions{
-		Name: "main", Title: appName, URL: "/", Frameless: true,
+		Name: "main", Title: appName, URL: "/", Frameless: true, EnableFileDrop: true,
 		Width: last.Width, Height: last.Height, MinWidth: desktop.MinWidth, MinHeight: desktop.MinHeight,
 		BackgroundColour: application.NewRGB(0x1e, 0x1e, 0x21),
 	}
@@ -141,7 +159,16 @@ func newWindow(gui *application.App, settings *desktop.Settings) *application.We
 			log.Print("settings: ", err)
 		}
 	})
-	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { save() })
+	var unsaved atomic.Bool // the text editor has changes
+	gui.Event.On("unsaved", func(e *application.CustomEvent) { v, _ := e.Data.(bool); unsaved.Store(v) })
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if unsaved.Load() { // the page asks, and quits if the user agrees
+			e.Cancel()
+			gui.Event.Emit("ask-to-quit")
+			return
+		}
+		save()
+	})
 	gui.OnShutdown(save) // Quit ends the app without closing the window first
 	return win
 }

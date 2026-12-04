@@ -102,6 +102,7 @@ function autoScroll(e) {
 
 function endDrag() {
   drag = null;
+  document.body.classList.remove('dragging');
   highlight(null);
   badge().hidden = true;
   clearTimeout(spring.timer);
@@ -121,6 +122,7 @@ function onDragStart(e) {
     folders: entries.filter((x) => x.isDir && x.src.kind === 'fs').map((x) => x.path),
     alt: e.altKey, asked: false,
   };
+  document.body.classList.add('dragging'); // Wails also marks file-drop targets now: the CSS ignores that
   const dt = e.dataTransfer;
   dt.effectAllowed = 'copyMove';
   dt.setData(DRAG_TYPE, JSON.stringify({ op: 'move', sources: drag.sources }));

@@ -11,12 +11,12 @@ import { setupPathbar, renderPathbar, editPath, startSearch } from './ui/pathbar
 import { updateStatus } from './ui/statusbar.js';
 import { showMenuAt, menuOpen, closeMenu } from './ui/contextmenu.js';
 import { pickAndUpload } from './ui/upload.js';
-import { dialogOpen, showAbout } from './ui/dialogs.js';
+import { dialogOpen, showAbout, showShortcuts } from './ui/dialogs.js';
 import { showOps } from './ui/progress.js';
 import { toastError } from './ui/toast.js';
 import { $, isTyping } from './util.js';
 import { isDesktop } from './desktop.js';
-import { setupWindow, diskReady } from './ui/window.js';
+import { setupWindow, diskReady, resetDisk, quit } from './ui/window.js';
 import { setupThumbFallback } from './ui/icons.js';
 import { dropdownOpen, closeDropdown } from './ui/dropdown.js';
 import * as trashView from './views/trash.js';
@@ -70,10 +70,12 @@ async function show(route) {
   if (route.kind !== 'search') view.focus({ preventScroll: true }); // typing stays in the search entry
   if (route.kind === 'files') {
     view.dataset.drop = route.path;
+    view.dataset.fileDropTarget = ''; // for files from other programs, in the desktop app
     document.title = route.path === '/' ? 'Home – Files' : `${route.path.slice(route.path.lastIndexOf('/') + 1)} – Files`;
     view.innerHTML = '';
     await reload();
   } else {
+    delete view.dataset.fileDropTarget;
     delete view.dataset.drop; // only a folder view takes drops on empty space
     document.title = `${TITLES[route.kind]} – Files`;
     view.innerHTML = '';
@@ -160,7 +162,10 @@ $('#main-menu').addEventListener('click', (e) => showMenuAt(e.currentTarget, [
   { sep: true },
   { label: 'Show Hidden Files', key: 'Ctrl+H', checked: state.showHidden, action: act.toggleHidden },
   { sep: true },
-  { label: 'About Files', action: showAbout },
+  { label: 'Keyboard Shortcuts', action: showShortcuts },
+  ...(isDesktop ? [{ label: 'Reset Virtual Disk…', action: resetDisk }] : []),
+  { label: isDesktop ? 'About Files Recovery' : 'About Files', action: showAbout },
+  ...(isDesktop ? [{ sep: true }, { label: 'Quit', key: 'Ctrl+Q', action: quit }] : []),
 ]));
 
 // ---------------------------------------------------------------- keyboard

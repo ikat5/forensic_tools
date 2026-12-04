@@ -335,8 +335,9 @@ is `[block, ceil(size / block size)]`.
   Everything that touches the disk, `--reset` and the removal of old temp folders comes after it.
 - **Native functions are requests too** (`/api/desktop/…`), not bound methods: one way to call Go, one error format, and they
   can be tested with `httptest`.
-- **Files of the computer have an id.** The page can upload only files that the user chose, dropped or pasted; it cannot
-  name a path.
+- **Files of the computer have an id.** The requests of the page name an id of a file that the user chose, dropped or
+  pasted, never a path. This is a guard against mistakes, not a sandbox: the page can call the Wails runtime, which reports
+  drops by path. What keeps strange code out of the page is the CSP.
 
 What does not work in WebKitGTK 2.52 and what the app does instead (checked on mutter 50 and on X11):
 
@@ -355,3 +356,24 @@ What does not work in WebKitGTK 2.52 and what the app does instead (checked on m
   renamed to `.pdf`. Nothing ran. The page also has a CSP that allows only the app's own files.
 - **Window position:** a program cannot choose its position on Wayland, so only size and maximised state come back there.
 - **App id:** `org.recoverylab.FilesRecovery` on Wayland, `files-recovery` as `WM_CLASS` on X11.
+
+## 14. DESKTOP_APP_PROMPT, phase D2: native integration
+
+- **Scan events go through a Wails stream, not through Wails events.** A stream belongs to one scan, keeps the order and ends
+  when the page leaves. The payloads are those of the Server-Sent Events. `js/recover/events.js` hides the difference, so
+  `player.js` did not change.
+- **Save to Computer…** One file: save dialog in the download folder. Several files: folder dialog, and a taken name becomes
+  `name (2).ext`. The file is written next to its place and then renamed, so a failed save never leaves half a file. The
+  virtual disk and its `state.json` are refused, also through a link.
+- **Open With Default App** gives `xdg-open` a read-only copy in the temp folder. Changes made there do not come back to the
+  virtual disk, and the copy is gone after quitting.
+- **Files from Nautilus** are taken by Wails' own GTK drop target (`EnableFileDrop`), which finds the element with
+  `data-file-drop-target` under the mouse. It also marks elements while files are dragged inside the app, so the CSS ignores
+  its class while `body.dragging` is set. Folders are skipped and the toast says so.
+- **Quit with unsaved text:** the page tells Go when the editor changes. Closing the window is then cancelled and the page
+  asks "Save changes?" first.
+- **Notification:** sent when the scan ends, not when its animation ends, and only if the window has no focus. It counts the
+  files with the same rule as the page. Clicking it brings the window back.
+- **Temp folders carry the process id.** The single-instance check covers one login session only. The first version removed
+  the temp folder of an instance that ran in another session; scans there failed until it was restarted.
+- **Licence:** the repository has no licence file, so About says that none has been chosen yet.

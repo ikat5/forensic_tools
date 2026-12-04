@@ -107,7 +107,7 @@ func errorCode(err error) (int, string) {
 		return http.StatusBadRequest, "is_a_folder"
 	case errors.As(err, &tooBig):
 		return http.StatusRequestEntityTooLarge, "too_large"
-	case errors.Is(err, vfs.ErrInvalidArg), errors.Is(err, recovery.ErrUnknownType), errors.Is(err, app.ErrBadRequest):
+	case errors.Is(err, vfs.ErrInvalidArg), errors.Is(err, recovery.ErrUnknownType), errors.As(err, new(app.BadRequestError)):
 		return http.StatusBadRequest, "invalid"
 	}
 	return http.StatusInternalServerError, "internal"

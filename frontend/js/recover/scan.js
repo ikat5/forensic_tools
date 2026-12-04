@@ -9,8 +9,8 @@ import { SCAN, STAGES, LEGEND, RESULTS, typeInfo, num } from './strings.js';
 import { session, setSession, startScan } from './session.js';
 import { createDiskMap, COLOR } from './diskmap.js';
 import { createPlayer } from './player.js';
+import { scanEvents, notifyDone } from './events.js';
 
-const EVENTS = ['stage', 'progress', 'found', 'verify', 'done', 'error'];
 const MAX_TILES = 200; // the strip is for watching; the results page shows every file
 
 /** Draws the screen and plays the scan id. setHeader(buttons) fills the headerbar. */
@@ -85,6 +85,9 @@ export function renderScan(view, isCurrent, id, setHeader) {
     for (const [sha, { li, f }] of tiles) li.querySelector('.pic').innerHTML = picture(f, results.get(sha));
   }
 
+  /** Whether this screen lists f: the wanted type, and really lost (or files that still exist are shown too). */
+  const isMine = (f) => (t.key === 'all' || f.type === t.key) && (showExisting || !f.hidden);
+
   function apply(ev) {
     if (ev.message) {
       const li = document.createElement('li');
@@ -102,7 +105,7 @@ export function renderScan(view, isCurrent, id, setHeader) {
       if (ev.total) percent(Math.min(1, ev.done / ev.total));
     } else if (ev.name === 'found') {
       const f = ev.found, wanted = t.key === 'all' || f.type === t.key;
-      const mine = wanted && (showExisting || !f.hidden);
+      const mine = isMine(f);
       // carving also finds files that still exist; those are not deleted files on the map
       if (!(f.hidden && f.foundIn === 'carving')) {
         map.found({ name: f.name, extents: f.extents, overwritten: f.overwritten, mine });
@@ -185,20 +188,13 @@ export function renderScan(view, isCurrent, id, setHeader) {
     $('#s-square').textContent = SCAN.square(m);
     paintStages(0);
     mapLabel();
-    es = new EventSource(`/api/recover/scan/${enc(id)}/events`);
-    for (const name of EVENTS) {
-      es.addEventListener(name, (e) => {
-        if (!isCurrent()) { es.close(); return; }
-        if (e.data === undefined) { // the connection, not the scan; the browser retries unless the server refused
-          if (es.readyState === EventSource.CLOSED) fail(RESULTS.stale);
-          return;
-        }
-        const ev = { ...JSON.parse(e.data), name };
-        if (name === 'done' || name === 'error') es.close();
-        if (name === 'done') loadThumbs();
-        player.push(ev, performance.now());
-      });
-    }
+    const arrived = [];
+    es = scanEvents(id, (ev) => {
+      if (!isCurrent()) { es.close(); return; }
+      arrived.push(ev);
+      if (ev.name === 'done') { loadThumbs(); notifyDone(arrived, t, isMine); }
+      player.push(ev, performance.now());
+    }, () => { if (isCurrent()) fail(RESULTS.stale); });
     const loop = (now) => {
       if (!isCurrent()) { es.close(); return; }
       player.tick(now);

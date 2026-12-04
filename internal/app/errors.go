@@ -1,14 +1,11 @@
 package app
 
-import (
-	"errors"
-	"fmt"
-)
+import "fmt"
 
-// ErrBadRequest marks a request that makes no sense, whatever is on the disk.
-var ErrBadRequest = errors.New("bad request")
+// BadRequestError is a request that makes no sense, whatever is on the disk. The user sees its text.
+type BadRequestError string
 
-// BadRequest returns an ErrBadRequest with a reason.
-func BadRequest(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrBadRequest, fmt.Sprintf(format, a...))
-}
+func (e BadRequestError) Error() string { return string(e) }
+
+// BadRequest returns a BadRequestError.
+func BadRequest(format string, a ...any) error { return BadRequestError(fmt.Sprintf(format, a...)) }

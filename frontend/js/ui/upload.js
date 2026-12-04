@@ -1,6 +1,7 @@
 // Uploads: file picker, drag from the desktop, OS clipboard paste. One request
 // per file, so each file gets progress and the per-request size limit applies per file.
-import { uploadFile, post } from '../api.js';
+import { uploadFile, post, attempt } from '../api.js';
+import { isDesktop } from '../desktop.js';
 import { emit, pushUndo, undo } from '../state.js';
 import { fmtSize, basename, quoted, plural } from '../util.js';
 import { startOp } from './progress.js';
@@ -15,10 +16,14 @@ export function pastedImageName(type = 'image/png') {
   return `Pasted image ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.${ext}`;
 }
 
-/** Uploads files into dir, then refreshes and selects them, with an Undo toast. */
-export async function uploadFiles(dir, files) {
+/** Uploads files into dir, then refreshes and selects them, with an Undo toast that also names skipped folders. */
+export async function uploadFiles(dir, files, skipped = 0) {
   files = [...files];
-  if (!files.length) return [];
+  const left = skipped ? `${plural(skipped, 'folder was', 'folders were')} skipped: only files can be uploaded` : '';
+  if (!files.length) {
+    if (left) toast(left);
+    return [];
+  }
   const total = files.reduce((s, f) => s + f.size, 0) || 1;
   const op = startOp(`Uploading ${plural(files.length, 'file', 'files')} to ${basename(dir)}`);
   const paths = [];
@@ -38,13 +43,14 @@ export async function uploadFiles(dir, files) {
   if (paths.length) {
     const what = paths.length === 1 ? quoted(basename(paths[0])) : plural(paths.length, 'item', 'items');
     const u = pushUndo(`upload of ${what}`, () => post('/api/fs/delete', { paths }));
-    toast(`Uploaded ${what} to ${basename(dir)}`, { action: 'Undo', onAction: () => undo(u) });
+    toast(`Uploaded ${what} to ${basename(dir)}${left && `. ${left}`}`, { action: 'Undo', onAction: () => undo(u) });
   }
   return paths;
 }
 
 /** Opens the file picker and uploads the chosen files into dir. */
 export function pickAndUpload(dir) {
+  if (isDesktop) return attempt(async () => uploadOffer(dir, await post('/api/desktop/pick')));
   const input = document.getElementById('file-picker');
   input.onchange = () => {
     const files = [...input.files];
@@ -56,8 +62,7 @@ export function pickAndUpload(dir) {
 
 /** Uploads an Offer of the desktop program: { files, skipped }. Resolves to whether there was anything in it. */
 export async function uploadOffer(dir, offer) {
-  if (offer.skipped) skippedToast(offer.skipped);
-  await uploadFiles(dir, offer.files.map((f) => ({ ...f, name: f.name || pastedImageName() })));
+  await uploadFiles(dir, offer.files.map((f) => ({ ...f, name: f.name || pastedImageName() })), offer.skipped);
   return offer.files.length + offer.skipped > 0;
 }
 
@@ -70,8 +75,6 @@ export async function pasteFiles(dir) {
     return true;
   }
 }
-
-const skippedToast = (n) => toast(`${plural(n, 'folder was', 'folders were')} skipped: only files can be uploaded`);
 
 /** Files from a drop or paste, skipping folders (they cannot be uploaded). */
 export function filesFrom(dt) {
@@ -88,6 +91,6 @@ export function filesFrom(dt) {
   } else {
     files.push(...(dt.files || []));
   }
-  if (skipped) skippedToast(skipped);
+  if (skipped) toast(`${plural(skipped, 'folder was', 'folders were')} skipped: only files can be uploaded`);
   return files;
 }

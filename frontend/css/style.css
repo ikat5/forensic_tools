@@ -146,7 +146,8 @@ progress { width: 100%; accent-color: var(--accent); }
 .legend .status { position: static; width: 14px; height: 14px; border: 0; font-size: 10px; }
 .legend:not([hidden]) ~ .statusbar { max-width: calc(100% - 300px); }
 .icon .star { position: absolute; right: -2px; top: -2px; width: 14px; height: 14px; color: #f6d32d; }
-.drop-target, .grid .item.drop-target, .place.drop-target, .crumb.drop-target {
+.drop-target, .grid .item.drop-target, .place.drop-target, .crumb.drop-target,
+body:not(.dragging) .file-drop-target-active:not(#view) {
   background: #E9542033 !important; outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .list { padding: 0 0 80px; min-width: 520px; }

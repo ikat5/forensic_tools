@@ -27,6 +27,7 @@ type Server struct {
 	cfg      app.Config
 	settings *Settings
 	gui      Native
+	Version  string
 	native   *http.ServeMux // /api/desktop/…
 
 	mu      sync.Mutex
@@ -34,9 +35,11 @@ type Server struct {
 
 	ready    chan struct{} // closed when the fields below are set
 	creating bool          // this start creates the disk
-	app      *app.App
-	api      http.Handler
-	err      error
+
+	disk sync.RWMutex // held for reading by every request that uses the disk, for writing by a reset
+	app  *app.App
+	api  http.Handler
+	err  error
 
 	closeOnce sync.Once
 }
@@ -49,7 +52,12 @@ func NewServer(cfg app.Config, settings *Settings, gui Native) *Server {
 	s.native.HandleFunc("GET /api/desktop/startup", s.startup)
 	s.native.HandleFunc("GET /api/desktop/ready", s.waitReady)
 	s.native.HandleFunc("PUT /api/desktop/settings/{key}", s.setSetting)
+	s.native.HandleFunc("POST /api/desktop/reset", s.reset)
 	s.native.HandleFunc("POST /api/desktop/paste", s.paste)
+	s.native.HandleFunc("POST /api/desktop/pick", s.pick)
+	s.native.HandleFunc("POST /api/desktop/save", s.save)
+	s.native.HandleFunc("POST /api/desktop/open", s.openWith)
+	s.native.HandleFunc("POST /api/desktop/notify", s.notify)
 	s.native.HandleFunc("POST /api/desktop/upload", s.upload)
 	go s.open()
 	return s
@@ -57,7 +65,12 @@ func NewServer(cfg app.Config, settings *Settings, gui Native) *Server {
 
 func (s *Server) open() {
 	defer close(s.ready)
-	if s.err = app.Prepare(s.cfg); s.err != nil {
+	s.openDisk(s.cfg)
+}
+
+func (s *Server) openDisk(c app.Config) {
+	s.app, s.api = nil, nil
+	if s.err = app.Prepare(c); s.err != nil {
 		return
 	}
 	if s.app, s.err = app.Open(s.cfg); s.err == nil {
@@ -69,6 +82,8 @@ func (s *Server) open() {
 func (s *Server) Close() {
 	s.closeOnce.Do(func() {
 		<-s.ready
+		s.disk.RLock()
+		defer s.disk.RUnlock()
 		if s.app != nil {
 			s.app.Close()
 		}
@@ -86,25 +101,58 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/desktop/"):
 		httpapi.Guard(s.native, false).ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
-		if err := s.wait(r.Context()); err != nil {
+		if err := s.withDisk(r.Context(), func(*app.App) error { s.api.ServeHTTP(w, r); return nil }); err != nil {
 			httpapi.WriteErr(w, r, err, nil)
-			return
 		}
-		s.api.ServeHTTP(w, r)
 	default:
 		w.Header().Set("Content-Security-Policy", csp)
 		http.FileServerFS(frontend.FS).ServeHTTP(w, r)
 	}
 }
 
-// wait returns when the disk is open, or why it is not.
-func (s *Server) wait(ctx context.Context) error {
+// withDisk waits until the disk is open and runs fn on it. It returns the
+// error of fn, or why there is no disk.
+func (s *Server) withDisk(ctx context.Context, fn func(*app.App) error) error {
 	select {
 	case <-s.ready:
-		return s.err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	s.disk.RLock()
+	defer s.disk.RUnlock()
+	if s.err != nil {
+		return s.err
+	}
+	return fn(s.app)
+}
+
+// reset deletes the virtual disk with everything on it and creates a new one.
+func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
+	<-s.ready
+	s.disk.RLock()
+	if s.app != nil {
+		s.app.Close() // a request that waits for a scan would hold up the lock
+	}
+	s.disk.RUnlock()
+	s.disk.Lock()
+	if s.app != nil {
+		s.app.Close() // scans that began in between
+	}
+	c := s.cfg
+	c.Reset = true
+	s.openDisk(c)
+	err := s.err
+	s.disk.Unlock()
+	answer(w, r, map[string]bool{"ok": true}, err)
+}
+
+// answer writes v as JSON, or err.
+func answer(w http.ResponseWriter, r *http.Request, v any, err error) {
+	if err != nil {
+		httpapi.WriteErr(w, r, err, nil)
+		return
+	}
+	httpapi.WriteJSON(w, v)
 }
 
 // startup tells the window what it needs before the first view: whether the
@@ -116,15 +164,11 @@ func (s *Server) startup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.WriteJSON(w, map[string]any{"creating": s.creating, "sizeMB": s.cfg.SizeMB,
-		"dir": filepath.Dir(s.cfg.Image), "wayland": Wayland(), "ui": json.RawMessage(ui)})
+		"dir": filepath.Dir(s.cfg.Image), "version": s.Version, "wayland": Wayland(), "ui": json.RawMessage(ui)})
 }
 
 func (s *Server) waitReady(w http.ResponseWriter, r *http.Request) {
-	if err := s.wait(r.Context()); err != nil {
-		httpapi.WriteErr(w, r, err, nil)
-		return
-	}
-	httpapi.WriteJSON(w, map[string]bool{"ok": true})
+	answer(w, r, map[string]bool{"ok": true}, s.withDisk(r.Context(), func(*app.App) error { return nil }))
 }
 
 // setSetting stores one value of the user interface.
@@ -134,9 +178,5 @@ func (s *Server) setSetting(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.settings.Update(func(x *Settings) { x.UI[r.PathValue("key")] = v })
 	}
-	if err != nil {
-		httpapi.WriteErr(w, r, err, nil)
-		return
-	}
-	httpapi.WriteJSON(w, map[string]bool{"ok": true})
+	answer(w, r, map[string]bool{"ok": true}, err)
 }

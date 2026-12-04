@@ -24,7 +24,7 @@ export function setupSidebar(onPlaceMenu) {
   const el = document.getElementById('places');
   el.innerHTML = PLACES.map((p, i) => (p.sep
     ? '<div class="place-sep" role="separator"></div>'
-    : `<button type="button" class="place" data-i="${i}"${p.drop === 'trash' ? ' data-drop="trash" data-drop-kind="trash"' : p.drop ? ` data-drop="${esc(p.drop)}"` : ''}>`
+    : `<button type="button" class="place" data-i="${i}"${p.drop === 'trash' ? ' data-drop="trash" data-drop-kind="trash"' : p.drop ? ` data-drop="${esc(p.drop)}" data-file-drop-target` : ''}>`
       + `<i class="ic ic-${p.icon}"></i><span class="label">${esc(p.label)}</span></button>`)).join('');
   el.addEventListener('click', (e) => {
     const b = e.target.closest('.place');

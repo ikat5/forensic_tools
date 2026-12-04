@@ -56,7 +56,7 @@ export function renderPathbar(route) {
     .concat(segs.map((s, i) => ({ path: '/' + segs.slice(0, i + 1).join('/'), name: s })));
   pb.innerHTML = crumbs.map((c, i) => {
     const last = i === crumbs.length - 1;
-    return `${i ? '<span class="crumb-sep">/</span>' : ''}<button type="button" class="crumb${last ? ' current' : ''}" data-path="${esc(c.path)}" data-drop="${esc(c.path)}"${last ? ' aria-current="location"' : ''}>`
+    return `${i ? '<span class="crumb-sep">/</span>' : ''}<button type="button" class="crumb${last ? ' current' : ''}" data-path="${esc(c.path)}" data-drop="${esc(c.path)}" data-file-drop-target${last ? ' aria-current="location"' : ''}>`
       + `${c.home ? '<i class="ic ic-home"></i>' : ''}${esc(c.name)}</button>`;
   }).join('') + '<button type="button" class="icon-btn more-btn" aria-label="Folder menu" title="Folder menu"><i class="ic ic-more"></i></button>';
   pb.querySelector('.crumb.current')?.scrollIntoView?.({ inline: 'end', block: 'nearest' });

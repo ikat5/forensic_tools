@@ -5,8 +5,8 @@ Plan: [DESKTOP_APP_PROMPT.md](DESKTOP_APP_PROMPT.md). Decisions and WebKitGTK fi
 | Phase | State |
 |---|---|
 | D1 Desktop shell | done |
-| D2 Native integration | next |
-| D3 Storage and Source interfaces | open |
+| D2 Native integration | done |
+| D3 Storage and Source interfaces | next |
 | D4 Packaging | open |
 
 ## How it was tested
@@ -42,3 +42,25 @@ page. GTK and WebKit came from the official Ubuntu 26.04 packages, unpacked with
 Also checked: moving, resizing, double-click on the title bar, minimise, maximise and close; a second start brings the
 window to the front; size is remembered; audio, video, PDF and the text editor; the temp folder is gone after quitting;
 `ss -ltnp` shows no port.
+
+## D2: native integration
+
+`go vet` and `go test -race` are green. Checked in the window:
+
+| Check | Result |
+|---|---|
+| Five files dragged from Nautilus into an open folder, and onto Music in the sidebar | pass, same SHA-256; a folder among them is skipped with a message (Wayland) |
+| Recover scan animates as before | pass, now through a Wails stream |
+| Recovered file saved to `~/Downloads` with the native dialog | pass, same SHA-256 |
+| Several files saved, Cancel, replacing an existing file | pass |
+| Saving over the virtual disk | refused, the disk is unchanged |
+| Upload with the native dialog | pass |
+| Open With Default App | pass: `xdg-open` (a stand-in in the test) got a read-only copy |
+| ≡ menu: Keyboard Shortcuts, About, Reset Virtual Disk…, Quit | pass; Reset made a new disk |
+| Ctrl+Q, F11, closing with unsaved text (Cancel, Discard, Save) | pass |
+| Notification when the window is minimised; none when it has focus; click brings the window back | pass (with a stand-in for GNOME's notification service) |
+| Drag and drop inside the app with Ctrl and Alt | pass, unchanged |
+| No open port | pass |
+
+Left open in D1 and done now: "Move to…" through the menu, drop on the Trash and a folder onto itself by mouse, every Recover
+type one by one.

@@ -1,6 +1,7 @@
 // libadwaita-style dialogs on <dialog>: never alert/confirm/prompt.
 import { get, enc } from '../api.js';
 import { esc, fmtSize, fmtFull, dirname, splitExt, basename } from '../util.js';
+import { isDesktop, startup } from '../desktop.js';
 import { iconHTML, THUMB_EXT, extOf } from './icons.js';
 import { toast } from './toast.js';
 
@@ -166,21 +167,35 @@ export function showMultiProperties(entries) {
   });
 }
 
-/** About Files, with the honest note on how deletion works on this disk. */
-export function showAbout() {
-  const html = `<div class="dlg center" aria-labelledby="dlg-t">
-    <img src="/icons/folder.svg" alt="" width="72" height="72" style="margin:0 auto">
-    <h3 id="dlg-t">Files</h3>
-    <p>A copy of Ubuntu's Files app running on a real ext4 virtual disk (disk/web.img), with a Trash and a Recover page.</p>
-    <p>Honest note: this app deletes with debugfs, which keeps the deleted inode's extent tree, so inode recovery works well here.
-    A real kernel delete on ext4 clears it; on a real disk only journal copies and signature carving could help.
-    Every file you add can reuse a deleted file's inode or blocks and destroy it.</p>
-    <div class="buttons"><button type="button" class="btn" data-close>Close</button></div></div>`;
-  return modal(html, (d, done) => {
+/** A dialog with text and a Close button. */
+function showText(html) {
+  return modal(`${html}<div class="buttons"><button type="button" class="btn" data-close>Close</button></div></div>`, (d, done) => {
     d.querySelector('[data-close]').addEventListener('click', () => done(null));
     d.querySelector('[data-close]').focus();
   });
 }
+
+/** About, with the honest note on how deletion works on this disk. */
+export const showAbout = () => showText(`<div class="dlg center" aria-labelledby="dlg-t">
+    <img src="/icons/folder.svg" alt="" width="72" height="72" style="margin:0 auto">
+    <h3 id="dlg-t">${isDesktop ? 'Files Recovery' : 'Files'}</h3>
+    ${isDesktop ? `<p>Version ${esc(startup.version)}</p>` : ''}
+    <p>A copy of Ubuntu's Files app running on a real ext4 virtual disk (${esc(isDesktop ? startup.dir : 'disk/web.img')}), with a Trash and a Recover page.</p>
+    <p>Honest note: this app deletes with debugfs, which keeps the deleted inode's extent tree, so inode recovery works well here.
+    A real kernel delete on ext4 clears it; on a real disk only journal copies and signature carving could help.
+    Every file you add can reuse a deleted file's inode or blocks and destroy it.</p>
+    ${isDesktop ? '<p>Licence: none has been chosen for this app yet. It is built with Wails (MIT licence) and uses GTK and WebKitGTK (LGPL).</p>' : ''}`);
+
+const SHORTCUTS = [
+  ['Open', 'Enter'], ['Back, forward, up', 'Alt+Left, Right, Up'], ['Home', 'Alt+Home'], ['Type a path', 'Ctrl+L'], ['Search', 'Ctrl+F'],
+  ['Select all', 'Ctrl+A'], ['Copy, cut, paste', 'Ctrl+C, X, V'], ['Undo', 'Ctrl+Z'], ['New folder', 'Shift+Ctrl+N'], ['Rename', 'F2'],
+  ['Move to Trash', 'Delete'], ['Delete permanently', 'Shift+Delete'], ['Properties', 'Alt+Enter'], ['Show hidden files', 'Ctrl+H'],
+  ['List view, grid view', 'Ctrl+1, 2'], ['Copy or ask while dragging', 'Ctrl, Alt'],
+  ...(isDesktop ? [['Full screen', 'F11'], ['Quit', 'Ctrl+Q']] : []),
+];
+
+export const showShortcuts = () => showText(`<div class="dlg props" aria-labelledby="dlg-t"><h3 id="dlg-t">Keyboard Shortcuts</h3>
+  <dl>${SHORTCUTS.map(([what, keys]) => row(what, esc(keys))).join('')}</dl>`);
 
 /** Lets a module build its own dialog with the same shell (folder chooser). */
 export { modal };

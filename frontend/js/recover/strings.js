@@ -155,7 +155,7 @@ export const RESULTS = {
   hint: 'Select a file to see where it was on the disk and how it was recovered.',
   many: (n) => `${n} files selected`,
   where: 'Where it was on the disk', how: 'How it was recovered',
-  restoreTo: (folder) => `Restore to ${folder}`, restoreMany: 'Restore', copy: 'Copy', download: 'Download',
+  restoreTo: (folder) => `Restore to ${folder}`, restoreMany: 'Restore', copy: 'Copy',
 };
 
 const total = (ev) => ev.extents.reduce((s, x) => s + x[1], 0);

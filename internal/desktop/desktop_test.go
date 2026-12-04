@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,7 +37,9 @@ func TestPaths(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	os.MkdirAll(filepath.Join(tmp, "files-recovery-crashed", "scan"), 0o755)
-	os.MkdirAll(filepath.Join(tmp, "something-else"), 0o755)
+	os.MkdirAll(filepath.Join(tmp, "files-recovery-999999999-1"), 0o755) // no such process
+	running := fmt.Sprintf("files-recovery-%d-1", os.Getppid())
+	os.MkdirAll(filepath.Join(tmp, running), 0o755)
 	clean, err := UseTempDir()
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +48,7 @@ func TestPaths(t *testing.T) {
 		t.Fatal(d)
 	}
 	clean()
-	if left, _ := filepath.Glob(tmp + "/*"); len(left) != 1 || filepath.Base(left[0]) != "something-else" {
+	if left, _ := filepath.Glob(tmp + "/*"); len(left) != 1 || filepath.Base(left[0]) != running {
 		t.Fatal(left)
 	}
 }
@@ -74,11 +77,18 @@ func TestSettings(t *testing.T) {
 
 // fakeGUI answers as the desktop would.
 type fakeGUI struct {
-	files []string
-	png   []byte
+	files  []string
+	png    []byte
+	save   string // the answer of the save and folder dialogs
+	asked  string // the name the save dialog proposed
+	notice string
 }
 
 func (g *fakeGUI) Clipboard(context.Context) ([]string, []byte, error) { return g.files, g.png, nil }
+func (g *fakeGUI) ChooseFiles(string) ([]string, error)                { return g.files, nil }
+func (g *fakeGUI) ChooseFolder(string) (string, error)                 { return g.save, nil }
+func (g *fakeGUI) SaveFile(_, name string) (string, error)             { g.asked = name; return g.save, nil }
+func (g *fakeGUI) Notify(title, body string) error                     { g.notice = title + "|" + body; return nil }
 
 type client struct {
 	t *testing.T
@@ -190,5 +200,112 @@ func TestServerBroken(t *testing.T) {
 		if r, b := c.do("GET", u, ""); r.StatusCode < 400 || !strings.Contains(b, "error") {
 			t.Fatal(u, r.Status, b)
 		}
+	}
+}
+
+func (c client) put(dir, name, text string) {
+	c.t.Helper()
+	if _, err := c.s.app.Files.Upload(dir, name, strings.NewReader(text)); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func TestSave(t *testing.T) {
+	gui := &fakeGUI{}
+	c := newServer(t, gui)
+	c.ok("GET", "/api/desktop/ready", "", nil)
+	c.put("/Documents", "a.txt", "one")
+	c.put("/Music", "a.txt", "two")
+	one := `{"sources":[{"kind":"fs","path":"/Documents/a.txt"}]}`
+	both := `{"sources":[{"kind":"fs","path":"/Documents/a.txt"},{"kind":"fs","path":"/Music/a.txt"}]}`
+	var r struct{ Paths []string }
+
+	c.ok("POST", "/api/desktop/save", one, &r) // cancelled
+	if len(r.Paths) != 0 || gui.asked != "a.txt" {
+		t.Fatal(r, gui.asked)
+	}
+	down := t.TempDir()
+	gui.save = filepath.Join(down, "b.txt")
+	os.WriteFile(gui.save, []byte("the user agreed to replace this"), 0o644)
+	c.ok("POST", "/api/desktop/save", one, &r)
+	if b, _ := os.ReadFile(gui.save); len(r.Paths) != 1 || string(b) != "one" {
+		t.Fatal(r, string(b))
+	}
+	gui.save = down
+	c.ok("POST", "/api/desktop/save", both, &r)
+	a, _ := os.ReadFile(filepath.Join(down, "a.txt"))
+	b, _ := os.ReadFile(filepath.Join(down, "a (2).txt"))
+	if string(a) != "one" || string(b) != "two" {
+		t.Fatalf("%v %q %q", r, a, b)
+	}
+	if left, _ := filepath.Glob(down + "/.files-recovery-save-*"); len(left) > 0 {
+		t.Fatal("left behind:", left)
+	}
+
+	// the disk itself is never overwritten, not even through a link
+	link := filepath.Join(down, "link")
+	if err := os.Symlink(c.s.cfg.Image, link); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := disk.UUID(c.s.cfg.Image)
+	for _, p := range []string{c.s.cfg.Image, c.s.cfg.State, link} {
+		gui.save = p
+		if resp, body := c.do("POST", "/api/desktop/save", one); resp.StatusCode != 400 {
+			t.Fatal(p, resp.Status, body)
+		}
+	}
+	if after, _ := disk.UUID(c.s.cfg.Image); after != before {
+		t.Fatal("the disk image was changed")
+	}
+}
+
+func TestOpenWith(t *testing.T) {
+	bin, out := t.TempDir(), filepath.Join(t.TempDir(), "opened")
+	os.WriteFile(filepath.Join(bin, "xdg-open"), []byte("#!/bin/sh\ncase \"$1\" in *.none) exit 3;; esac\n{ stat -c %a \"$1\"; cat \"$1\"; } > "+out+"\n"), 0o755)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("TMPDIR", t.TempDir())
+	c := newServer(t, &fakeGUI{})
+	c.ok("GET", "/api/desktop/ready", "", nil)
+	c.put("/Documents", "my file.txt", "text")
+	c.put("/Documents", "x.none", "text")
+	c.ok("POST", "/api/desktop/open", `{"source":{"kind":"fs","path":"/Documents/my file.txt"}}`, nil)
+	if b, _ := os.ReadFile(out); string(b) != "400\ntext" {
+		t.Fatalf("%q", b)
+	}
+	if r, b := c.do("POST", "/api/desktop/open", `{"source":{"kind":"fs","path":"/Documents/x.none"}}`); r.StatusCode < 400 || !strings.Contains(b, "no application") {
+		t.Fatal(r.Status, b)
+	}
+}
+
+func TestResetAndScanEvents(t *testing.T) {
+	c := newServer(t, &fakeGUI{})
+	c.ok("GET", "/api/desktop/ready", "", nil)
+	c.put("/Documents", "gone.txt", "text")
+	c.ok("POST", "/api/fs/delete", `{"paths":["/Documents/gone.txt"]}`, nil)
+	var scan struct{ ScanID string }
+	if r, b := c.do("POST", "/api/recover/scan", `{"type":"all"}`); r.StatusCode != 202 || json.Unmarshal([]byte(b), &scan) != nil {
+		t.Fatal(r.Status, b)
+	}
+	names := []string{}
+	if err := c.s.ScanEvents(context.Background(), scan.ScanID, func(e ScanEvent) error {
+		names = append(names, e.Name)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if names[0] != "stage" || names[len(names)-1] != "done" || !strings.Contains(strings.Join(names, " "), "found") {
+		t.Fatal(names)
+	}
+
+	before, _ := disk.UUID(c.s.cfg.Image)
+	c.ok("POST", "/api/desktop/reset", "{}", nil)
+	if after, _ := disk.UUID(c.s.cfg.Image); after == before {
+		t.Fatal("not a new disk")
+	}
+	if _, b := c.do("GET", "/api/fs/list?path=/Documents", ""); strings.TrimSpace(b) != "[]" {
+		t.Fatal(b)
+	}
+	if err := c.s.ScanEvents(context.Background(), scan.ScanID, nil); err == nil {
+		t.Fatal("a scan of the old disk must be gone")
 	}
 }

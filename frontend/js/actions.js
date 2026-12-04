@@ -10,7 +10,8 @@ import { chooseFolder } from './ui/folderchooser.js';
 import { openViewer } from './ui/viewer.js';
 import { pickAndUpload } from './ui/upload.js';
 import { toast } from './ui/toast.js';
-import { basename, quoted, plural } from './util.js';
+import { basename, dirname, quoted, plural } from './util.js';
+import { isDesktop, SAVE_LABEL } from './desktop.js';
 
 const fsOnly = (entries) => entries.filter((e) => e.src?.kind === 'fs');
 const what = (entries) => (entries.length === 1 ? quoted(entries[0].name) : plural(entries.length, 'item', 'items'));
@@ -87,9 +88,17 @@ export function properties(entries) {
   if (path != null) attempt(() => showProperties(path));
 }
 
-/** Download: one file each, through the browser. */
-export function download(entries) {
-  for (const e of entries.filter((x) => !x.isDir)) {
+/** Download: one file each, through the browser. The desktop app asks where to save them. */
+export async function download(entries) {
+  entries = entries.filter((x) => !x.isDir);
+  if (isDesktop) {
+    const r = await attempt(() => post('/api/desktop/save', { sources: entries.map((e) => e.src) }));
+    if (!r?.paths.length) return; // cancelled, or the error is shown
+    const bad = entries.filter((e) => e.status && e.status !== 'identical').length;
+    toast(`Saved ${what(entries)} to ${basename(dirname(r.paths[0]))}${bad ? `. ${bad === 1 && entries.length === 1 ? 'It is' : `${bad} of them are`} not proven to be complete.` : ''}`);
+    return;
+  }
+  for (const e of entries) {
     const a = document.createElement('a');
     a.href = e.downloadURL || rawURL(e.path, { download: true });
     a.download = e.name;
@@ -98,6 +107,9 @@ export function download(entries) {
     a.remove();
   }
 }
+
+/** Desktop: opens a read-only copy with the default application of the computer. */
+export const openWith = (e) => attempt(() => post('/api/desktop/open', { source: e.src }));
 
 export async function toggleStar(entries) {
   entries = fsOnly(entries);
@@ -131,7 +143,7 @@ export function itemMenu(x, y, entries) {
   const files = entries.filter((e) => !e.isDir);
   showMenu(x, y, [
     { label: 'Open', key: 'Enter', disabled: !one, action: () => open(one) },
-    one?.isDir ? null : { label: 'Open With…', disabled: true },
+    one?.isDir ? null : isDesktop ? { label: 'Open With Default App', disabled: !one, action: () => openWith(one) } : { label: 'Open With…', disabled: true },
     one?.isDir ? { label: 'Paste Into Folder', key: 'Ctrl+V', disabled: !hasClipboard(), action: () => pasteClipboard(one.path) } : null,
     { sep: true },
     { label: 'Cut', key: 'Ctrl+X', action: () => cutEntries(entries) },
@@ -143,7 +155,7 @@ export function itemMenu(x, y, entries) {
     one?.isDir ? null : { label: 'Compress…', disabled: true },
     { sep: true },
     { label: entries.every((e) => e.starred) ? 'Unstar' : 'Star', action: () => toggleStar(entries) },
-    { label: 'Download', disabled: !files.length, hidden: one?.isDir, action: () => download(files) },
+    { label: SAVE_LABEL, disabled: !files.length, hidden: one?.isDir, action: () => download(files) },
     { sep: true },
     { label: 'Move to Trash', key: 'Delete', danger: true, action: () => trashEntries(entries) },
     { label: 'Properties', key: 'Alt+Enter', action: () => properties(entries) },

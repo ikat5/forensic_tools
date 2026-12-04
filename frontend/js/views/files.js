@@ -45,7 +45,7 @@ export async function loadFolder(path) {
 }
 
 function tile(e, i) {
-  const drop = e.isDir && e.src.kind === 'fs' ? ` data-drop="${esc(e.path)}"` : '';
+  const drop = e.isDir && e.src.kind === 'fs' ? ` data-drop="${esc(e.path)}" data-file-drop-target` : '';
   return `<div class="item${e.hiddenFile ? ' hidden-file' : ''}" role="option" data-i="${i}" draggable="true"${drop} title="${esc(e.name)}">`
     + `${iconHTML(e)}<div class="label">${esc(e.name)}</div>${e.sub ? `<div class="sub">${esc(e.sub)}</div>` : ''}</div>`;
 }
@@ -58,7 +58,7 @@ export const FILE_COLS = [
 ];
 
 function row(e, i, cols, star) {
-  const drop = e.isDir && e.src.kind === 'fs' ? ` data-drop="${esc(e.path)}"` : '';
+  const drop = e.isDir && e.src.kind === 'fs' ? ` data-drop="${esc(e.path)}" data-file-drop-target` : '';
   return `<div class="item row${e.hiddenFile ? ' hidden-file' : ''}" role="option" data-i="${i}" draggable="true"${drop}>`
     + `<div class="name">${iconHTML(e)}<span>${esc(e.name)}</span></div>`
     + cols.slice(1).map((c) => `<div class="cell">${esc(c.cell(e))}</div>`).join('')

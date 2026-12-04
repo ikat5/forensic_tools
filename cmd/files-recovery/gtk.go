@@ -31,6 +31,14 @@ func setTitle(win *application.WebviewWindow, title string) {
 	})
 }
 
+// downloadsDir is ~/Downloads, or what the user's language calls it.
+func downloadsDir() string {
+	if d := C.g_get_user_special_dir(C.G_USER_DIRECTORY_DOWNLOAD); d != nil {
+		return C.GoString(d)
+	}
+	return C.GoString(C.g_get_home_dir())
+}
+
 type clipboard struct {
 	files []string
 	png   []byte
